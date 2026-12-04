@@ -47,9 +47,51 @@ object UpdateService {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    /** 拉取最新 Release；失败或未配置仓库返回 null。 */
-    suspend fun fetchLatest(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        val apiUrl = ProjectRepo.latestReleaseApi ?: return@withContext null
+    /** 拉取最新 Release：Gitee 镜像优先（若配置），GitHub 兜底；失败返回 null。 */
+    suspend fun fetchLatest(): ReleaseInfo? =
+        fetchGitee(ProjectRepo.giteeLatestReleaseApi) ?: fetchGithub(ProjectRepo.latestReleaseApi)
+
+    /** Gitee Release：附件为直链（无 api 资产地址与文件大小）。 */
+    private suspend fun fetchGitee(apiUrl: String?): ReleaseInfo? = withContext(Dispatchers.IO) {
+        if (apiUrl == null) return@withContext null
+        try {
+            val req = Request.Builder().url(apiUrl).build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string() ?: return@use null
+                val obj = JSONObject(body)
+                val tag = obj.optString("tag_name")
+                if (tag.isEmpty()) return@use null
+                val assets = obj.optJSONArray("assets")
+                val candidates = if (assets != null) {
+                    (0 until assets.length())
+                        .mapNotNull { assets.optJSONObject(it) }
+                        .filter { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                } else {
+                    emptyList()
+                }
+                val apk = candidates.firstOrNull {
+                    it.optString("name").contains("arm64", ignoreCase = true)
+                } ?: candidates.firstOrNull()
+                ReleaseInfo(
+                    tagName = tag,
+                    title = obj.optString("name"),
+                    htmlUrl = "https://gitee.com/${ProjectRepo.GITEE_SLUG}/releases/tag/$tag",
+                    notes = obj.optString("body"),
+                    apkUrl = apk?.optString("browser_download_url")?.takeIf { it.isNotEmpty() },
+                    apkApiUrl = null,
+                    apkName = apk?.optString("name")?.takeIf { it.isNotEmpty() },
+                    apkSize = 0L,
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** GitHub Release：资产另有 api 下载地址（校园网常被阻断，下载时优先）。 */
+    private suspend fun fetchGithub(apiUrl: String?): ReleaseInfo? = withContext(Dispatchers.IO) {
+        if (apiUrl == null) return@withContext null
         try {
             val req = Request.Builder()
                 .url(apiUrl)
@@ -110,7 +152,12 @@ object UpdateService {
         val part = File(dir, "$safeName.part")
         val req = Request.Builder()
             .url(url)
-            .header("Accept", "application/octet-stream")
+            .apply {
+                // GitHub API 资产需显式声明二进制；Gitee 直链用默认 Accept 即可
+                if (url.startsWith("https://api.github.com/")) {
+                    header("Accept", "application/octet-stream")
+                }
+            }
             .build()
         downloadClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("下载失败（HTTP ${resp.code}）")
