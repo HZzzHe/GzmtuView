@@ -6,15 +6,15 @@ plugins {
 
 android {
     namespace = "com.gzmtuview"
-    // compileSdk 37：最新 androidx/okhttp 要求；SDK 已装 android-37.0
-    compileSdk = 37
+    // compileSdk 37.2：Miuix 0.9.5-rc03 的 AAR 元数据要求（android.newDsl=false 下用字符串版本）
+    compileSdkVersion("android-37.2")
 
     defaultConfig {
         applicationId = "com.gzmtuview"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.1.7"
+        versionCode = 9
+        versionName = "0.2.0"
         // 按用户偏好仅构建 arm64-v8a（真机目标）
         ndk {
             abiFilters.add("arm64-v8a")
@@ -69,6 +69,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -79,8 +80,8 @@ kotlin {
 }
 
 dependencies {
-    // Compose 基础（BOM 统一版本）
-    implementation(platform("androidx.compose:compose-bom:2026.08.00"))
+    // Compose 基础（BOM 统一版本；Miuix 0.9.5-rc03 需要 2026.11 起的 Compose）
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.core:core-ktx:1.19.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.ui:ui")
@@ -104,8 +105,15 @@ dependencies {
     // backdrop 以 implementation 发布 shapes（Capsule 等形状），需显式引入
     implementation("io.github.kyant0:shapes:1.2.1")
 
+    // Miuix 0.9.5-rc03：菜单/弹层等组件逐步迁入，Glass 组件优先
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc03")
+    // 弹层返回处理需要编译期可见（miuix-glass 以 implementation 引入该库）
+    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
+
     // 测试
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.08.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
