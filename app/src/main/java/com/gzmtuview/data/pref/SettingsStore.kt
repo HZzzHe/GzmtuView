@@ -30,8 +30,6 @@ data class DisplayPrefs(
     val showStudentName: Boolean = false,
     val showTeacherName: Boolean = true,
     val showGridLines: Boolean = false,
-    val showCourseCapsule: Boolean = true,
-    val showWeekStepper: Boolean = true,
     val showExamCountdown: Boolean = true,
 )
 
@@ -50,7 +48,6 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
         val courseColorMap = stringPreferencesKey("course_color_map")
         val showStudentName = booleanPreferencesKey("show_student_name")
         val showGridLines = booleanPreferencesKey("show_grid_lines")
-        val showCourseCapsule = booleanPreferencesKey("show_course_capsule")
         val showTeacherName = booleanPreferencesKey("show_teacher_name")
         val showExamCountdown = booleanPreferencesKey("show_exam_countdown")
         val preferHttps = booleanPreferencesKey("prefer_https")
@@ -58,11 +55,11 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
         val holidayAdjust = booleanPreferencesKey("holiday_adjust")
         val hapticFeedback = booleanPreferencesKey("haptic_feedback")
         val autoCheckUpdate = booleanPreferencesKey("auto_check_update")
-        val showWeekStepper = booleanPreferencesKey("show_week_stepper")
         val wallpaper = booleanPreferencesKey("wallpaper")
         val wallpaperDim = floatPreferencesKey("wallpaper_dim")
         val wallpaperBlur = floatPreferencesKey("wallpaper_blur")
         val wallpaperGlobal = booleanPreferencesKey("wallpaper_global")
+        val themeMode = stringPreferencesKey("theme_mode")
         val lastSyncDay = stringPreferencesKey("last_sync_day")
         val splashAd = booleanPreferencesKey("splash_ad")
     }
@@ -270,6 +267,20 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
     fun loadWallpaperGlobal(): Boolean = readBool(K.wallpaperGlobal, true)
     fun saveWallpaperGlobal(value: Boolean) = writeBool(K.wallpaperGlobal, value)
 
+    /** 主题模式：跟随系统 / 跟随壁纸 / 浅色 / 深色（默认跟随系统）。 */
+    fun loadThemeMode(): ThemeMode = themeModeOf(readString(K.themeMode))
+    fun saveThemeMode(mode: ThemeMode) {
+        runBlocking { update { it[K.themeMode] = mode.name } }
+    }
+
+    /** 主题模式的响应式订阅：个性化页选择后主题立即重组，无需重启。 */
+    fun themeModeFlow(): Flow<ThemeMode> = context.settingsDataStore.data.map { p ->
+        themeModeOf(p[K.themeMode])
+    }
+
+    private fun themeModeOf(raw: String?): ThemeMode =
+        ThemeMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: ThemeMode.SYSTEM
+
     // ---- 显示偏好（辅助线/学生姓名默认关，其余默认开） ----
 
     fun loadShowStudentName(): Boolean = readBool(K.showStudentName, false)
@@ -281,13 +292,6 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
     fun loadShowGridLines(): Boolean = readBool(K.showGridLines, false)
     fun saveShowGridLines(value: Boolean) = writeBool(K.showGridLines, value)
 
-    /** 课程卡片顶部那条装饰胶囊。关掉只去胶囊，文字位置与卡片排版都不变。 */
-    fun loadShowCourseCapsule(): Boolean = readBool(K.showCourseCapsule, true)
-    fun saveShowCourseCapsule(value: Boolean) = writeBool(K.showCourseCapsule, value)
-
-    fun loadShowWeekStepper(): Boolean = readBool(K.showWeekStepper, true)
-    fun saveShowWeekStepper(value: Boolean) = writeBool(K.showWeekStepper, value)
-
     fun loadShowExamCountdown(): Boolean = readBool(K.showExamCountdown, true)
     fun saveShowExamCountdown(value: Boolean) = writeBool(K.showExamCountdown, value)
 
@@ -297,8 +301,6 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
             showStudentName = p[K.showStudentName] ?: false,
             showTeacherName = p[K.showTeacherName] ?: true,
             showGridLines = p[K.showGridLines] ?: false,
-            showCourseCapsule = p[K.showCourseCapsule] ?: true,
-            showWeekStepper = p[K.showWeekStepper] ?: true,
             showExamCountdown = p[K.showExamCountdown] ?: true,
         )
     }

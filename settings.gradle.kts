@@ -16,5 +16,19 @@ dependencyResolutionManagement {
     }
 }
 
+// Miuix 0.9.5-rc03 的 AAR 目前只发布在 Maven Central：在可能的镜像脚本之后
+// 把 Maven Central 排到最前，保证挂了国内镜像的机器也能解析到（仅本工程生效）。
+gradle.settingsEvaluated {
+    dependencyResolutionManagement.repositories.apply {
+        clear()
+        mavenCentral()
+        google()
+        maven("https://maven.aliyun.com/repository/google")
+        maven("https://maven.aliyun.com/repository/central")
+        maven("https://maven.aliyun.com/repository/public")
+        maven("https://repo.huaweicloud.com/repository/maven/")
+    }
+}
+
 rootProject.name = "GzmtuView"
 include(":app")

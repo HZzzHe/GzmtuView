@@ -1,21 +1,23 @@
 package com.gzmtuview.ui.feature
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,35 +27,47 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.pref.SettingsStore
+import com.gzmtuview.data.pref.ThemeMode
 import com.gzmtuview.ui.ScreenScaffold
 import com.gzmtuview.ui.glass.GlassDialog
-import com.gzmtuview.ui.glass.GlassIconButton
-import com.gzmtuview.ui.glass.GlassTopBar
 import com.gzmtuview.ui.glass.Haptics
 import com.gzmtuview.ui.glass.LiquidGlassSwitch
 import com.gzmtuview.ui.glass.LiquidSlider
-import com.gzmtuview.ui.settings.GroupDivider
-import com.gzmtuview.ui.settings.SectionLabel
-import com.gzmtuview.ui.settings.SettingsGroup
-import com.gzmtuview.ui.settings.SettingsRow
+import com.gzmtuview.ui.glass.LocalMiuixBackdrop
+import com.gzmtuview.ui.settings.SettingsCard
+import com.gzmtuview.ui.settings.SettingsPage
 import com.gzmtuview.ui.settings.settingsCardBase
-import com.gzmtuview.ui.settings.settingsPageBaseResolved
+import com.gzmtuview.ui.settings.SettingsSectionTitle
 import com.gzmtuview.ui.wallpaper.Wallpaper
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 「个性化（Beta）」二级页：自定义壁纸（开关 / 选图 / 压暗强度 / 作用范围 / 移除）。
- * 与「功能」页同一设计语言；改动全部经 [Wallpaper] 写穿状态，立即生效不需重启。
+ * 与设置主页同一 Miuix 设计语言；改动全部经 [Wallpaper] 写穿状态，立即生效不需重启。
  */
 @Composable
 fun PersonalizeScreen(
@@ -65,11 +79,16 @@ fun PersonalizeScreen(
     var loaded by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(false) }
     var global by remember { mutableStateOf(true) }
+    var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+    var showThemeMenu by remember { mutableStateOf(false) }
     var showRemoveConfirm by remember { mutableStateOf(false) }
+    val themeAnchor = rememberGlassPopupAnchor()
+    var themeRowBounds by remember { mutableStateOf(Rect.Zero) }
 
     LaunchedEffect(Unit) {
         enabled = app.store.loadWallpaperEnabled()
         global = app.store.loadWallpaperGlobal()
+        themeMode = app.store.loadThemeMode()
         loaded = true
     }
 
@@ -94,7 +113,7 @@ fun PersonalizeScreen(
         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
     )
 
-    // 开关折射所在分组卡片纯色（近白/更亮一档），避免捕获层自采样；
+    // 开关折射所在分组卡片色，避免捕获层自采样；
     // 滑块同理会落在卡片上，折射卡片色而不是它身下的整屏捕获层。
     // rememberUpdatedState：canvas backdrop 的绘制 lambda 会被 remember，
     // 直接捕获卡片色会让它停在外表首次组合的那一档（切深浅色后不跟着变）
@@ -120,130 +139,192 @@ fun PersonalizeScreen(
                 dismissText = "取消",
                 onDismiss = { showRemoveConfirm = false },
             )
-        },
-    ) {
-        val pageBase = settingsPageBaseResolved()
-        val scheme = MaterialTheme.colorScheme
-        Column(Modifier.fillMaxSize().background(pageBase)) {
-            GlassTopBar(
-                title = "个性化（Beta）",
-                backgroundColor = pageBase,
-                leading = {
-                    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
-                },
-            )
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
-            ) {
-                SectionLabel("壁纸")
-                SettingsGroup {
-                    SettingsRow(
-                        title = "自定义壁纸",
-                        subtitle = if (picture == null) {
-                            "开启前需要先从相册选一张图片"
-                        } else {
-                            "已保存到本机 · ${picture.width}×${picture.height}px"
-                        },
-                        showChevron = false,
-                        trailing = {
-                            if (loaded) {
-                                LiquidGlassSwitch(
-                                    checked = enabled,
-                                    onCheckedChange = { next ->
-                                        enabled = next
-                                        if (next && picture == null) {
-                                            // 无图可开：先去选图，选成功再由选择器回调翻开关
-                                            openPicker()
-                                        } else {
-                                            Wallpaper.setEnabled(ctx, next)
-                                        }
-                                    },
-                                    backdropColor = cardColor,
-                                )
-                            }
-                        },
-                    )
-                    GroupDivider()
-                    SettingsRow(
-                        title = "选择壁纸",
-                        subtitle = "从相册选一张，只存本机私有目录（不上传、不改相册）",
-                        onClick = { openPicker() },
-                    )
-                    GroupDivider()
-                    SliderRow(
-                        title = "压暗强度",
-                        subtitle = "越高越好读，越低越看得清壁纸",
-                        value = { Wallpaper.dim.value },
-                        valueRange = 0f..SettingsStore.WALLPAPER_DIM_MAX,
-                        backdrop = sliderBackdrop,
-                        onChanged = { Wallpaper.setDim(ctx, it) },
-                    )
-                    GroupDivider()
-                    SliderRow(
-                        title = "模糊程度",
-                        subtitle = "虚化壁纸，减少杂色干扰",
-                        value = { Wallpaper.blur.value },
-                        valueRange = 0f..SettingsStore.WALLPAPER_BLUR_MAX,
-                        backdrop = sliderBackdrop,
-                        onChanged = { Wallpaper.setBlur(ctx, it) },
-                    )
-                    GroupDivider()
-                    SettingsRow(
-                        title = "在所有页面显示",
-                        subtitle = if (global) "所有页面都以壁纸为背板" else "仅课表页透出壁纸",
-                        showChevron = false,
-                        trailing = {
-                            if (loaded) {
-                                LiquidGlassSwitch(
-                                    checked = global,
-                                    onCheckedChange = { next ->
-                                        global = next
-                                        Wallpaper.setGlobal(ctx, next)
-                                    },
-                                    backdropColor = cardColor,
-                                )
-                            }
-                        },
-                    )
-                    if (picture != null) {
-                        GroupDivider()
-                        SettingsRow(
-                            title = "移除壁纸",
-                            titleColor = scheme.error,
-                            showChevron = false,
-                            onClick = { showRemoveConfirm = true },
+            // 主题模式下拉：GlassDropdownPopup 挂在主窗口坐标系的 overlay 槽，
+            // 锚行与展开面板的当前值通过 anchor 对齐/淡出（同体测页年级下拉）
+            Box(Modifier.fillMaxSize()) {
+                GlassDropdownPopup(
+                    show = showThemeMenu,
+                    onDismissRequest = { showThemeMenu = false },
+                    anchorBounds = themeRowBounds,
+                    backdrop = LocalMiuixBackdrop.current,
+                    anchor = themeAnchor,
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        GlassPopupItem(
+                            text = themeModeLabel(mode),
+                            summary = if (mode == ThemeMode.FOLLOW_WALLPAPER) {
+                                "仅在有壁纸时生效"
+                            } else {
+                                null
+                            },
+                            selected = themeMode == mode,
+                            onClick = {
+                                themeMode = mode
+                                showThemeMenu = false
+                                scope.launch { app.store.saveThemeMode(mode) }
+                            },
                         )
                     }
                 }
-
-                Spacer(Modifier.height(28.dp))
-                SectionLabel("说明")
-                // 提醒单独成段并用错误色：可读性是壁纸功能的头号副作用，不能混在长段落里
-                Text(
-                    "提醒：壁纸会从文字下方透出，画面复杂或偏亮时页面会变难读。" +
-                        "若觉得看不清，优先调高「压暗强度」，必要时关闭壁纸。",
-                    fontSize = 11.5.sp,
-                    color = scheme.error,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                // 宿主没有 NavigationEvent 分发器时 Miuix 的返回处理不生效，补普通返回
+                if (LocalNavigationEventDispatcherOwner.current == null) {
+                    BackHandler(enabled = showThemeMenu) { showThemeMenu = false }
+                }
+            }
+        },
+    ) {
+        SettingsPage(title = "个性化（Beta）", onBack = onBack) {
+            Spacer(Modifier.height(8.dp))
+            SettingsSectionTitle("壁纸")
+            SettingsCard {
+                BasicComponent(
+                    title = "自定义壁纸",
+                    summary = if (picture == null) {
+                        "开启前需要先从相册选一张图片"
+                    } else {
+                        "已保存到本机 · ${picture.width}×${picture.height}px"
+                    },
+                    endActions = {
+                        if (loaded) {
+                            LiquidGlassSwitch(
+                                checked = enabled,
+                                onCheckedChange = { next ->
+                                    enabled = next
+                                    if (next && picture == null) {
+                                        // 无图可开：先去选图，选成功再由选择器回调翻开关
+                                        openPicker()
+                                    } else {
+                                        Wallpaper.setEnabled(ctx, next)
+                                    }
+                                },
+                                backdropColor = cardColor,
+                            )
+                        }
+                    },
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "壁纸铺在整屏背板层，玻璃底栏与顶栏按钮会折射它，课程卡片和文字仍压在实色上。\n" +
-                        "压暗是盖一层黑色遮罩（浅深色都只压暗，最高 85%）；模糊需 Android 12 及以上。" +
-                        "桌面小部件由系统渲染，不跟随壁纸。",
-                    fontSize = 11.5.sp,
-                    color = scheme.outline,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                BasicComponent(
+                    title = "选择壁纸",
+                    summary = "从相册选一张，只存本机私有目录（不上传、不改相册）",
+                    endActions = {
+                        Icon(
+                            Icons.Outlined.ChevronRight,
+                            null,
+                            Modifier.size(17.dp),
+                            tint = MiuixTheme.colorScheme.onBackgroundVariant,
+                        )
+                    },
+                    onClick = { openPicker() },
+                )
+                SliderRow(
+                    title = "压暗强度",
+                    subtitle = "越高越好读，越低越看得清壁纸",
+                    value = { Wallpaper.dim.value },
+                    valueRange = 0f..SettingsStore.WALLPAPER_DIM_MAX,
+                    backdrop = sliderBackdrop,
+                    onChanged = { Wallpaper.setDim(ctx, it) },
+                )
+                SliderRow(
+                    title = "模糊程度",
+                    subtitle = "虚化壁纸，减少杂色干扰",
+                    value = { Wallpaper.blur.value },
+                    valueRange = 0f..SettingsStore.WALLPAPER_BLUR_MAX,
+                    backdrop = sliderBackdrop,
+                    onChanged = { Wallpaper.setBlur(ctx, it) },
+                )
+                BasicComponent(
+                    title = "在所有页面显示",
+                    summary = if (global) "所有页面都以壁纸为背板" else "仅课表页透出壁纸",
+                    endActions = {
+                        if (loaded) {
+                            LiquidGlassSwitch(
+                                checked = global,
+                                onCheckedChange = { next ->
+                                    global = next
+                                    Wallpaper.setGlobal(ctx, next)
+                                },
+                                backdropColor = cardColor,
+                            )
+                        }
+                    },
+                )
+                if (picture != null) {
+                    BasicComponent(
+                        title = "移除壁纸",
+                        titleColor = BasicComponentDefaults.titleColor(
+                            color = MiuixTheme.colorScheme.error,
+                        ),
+                        onClick = { showRemoveConfirm = true },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            SettingsSectionTitle("主题")
+            SettingsCard {
+                BasicComponent(
+                    title = "主题模式",
+                    summary = themeModeSummary(themeMode),
+                    modifier = Modifier
+                        .glassPopupAnchorRow(themeAnchor)
+                        .onGloballyPositioned { themeRowBounds = it.boundsInWindow() },
+                    endActions = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                themeModeLabel(themeMode),
+                                modifier = Modifier.glassPopupAnchorValue(themeAnchor),
+                                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                null,
+                                Modifier.size(17.dp).rotate(if (showThemeMenu) 90f else 0f),
+                                tint = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.45f),
+                            )
+                        }
+                    },
+                    onClick = { showThemeMenu = true },
+                    role = Role.DropdownList,
                 )
             }
+
+            Spacer(Modifier.height(16.dp))
+            SettingsSectionTitle("说明")
+            // 提醒单独成段并用错误色：可读性是壁纸功能的头号副作用，不能混在长段落里
+            Text(
+                "提醒：壁纸会从文字下方透出，画面复杂或偏亮时页面会变难读。" +
+                    "若觉得看不清，优先调高「压暗强度」，必要时关闭壁纸。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "壁纸铺在整屏背板层，玻璃底栏与顶栏按钮会折射它，课程卡片和文字仍压在实色上。\n" +
+                    "压暗是盖一层黑色遮罩（浅深色都只压暗，最高 85%）；模糊需 Android 12 及以上。" +
+                    "桌面小部件由系统渲染，不跟随壁纸。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            )
+            Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "跟随系统"
+    ThemeMode.FOLLOW_WALLPAPER -> "跟随壁纸"
+    ThemeMode.LIGHT -> "浅色模式"
+    ThemeMode.DARK -> "深色模式"
+}
+
+private fun themeModeSummary(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "深浅色跟随系统设置"
+    ThemeMode.FOLLOW_WALLPAPER -> "按壁纸明暗自动切换；壁纸未开启时跟随系统"
+    ThemeMode.LIGHT -> "始终使用浅色界面"
+    ThemeMode.DARK -> "始终使用深色界面"
 }
 
 /**
@@ -263,21 +344,19 @@ private fun SliderRow(
     backdrop: Backdrop,
     onChanged: (Float) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val span = valueRange.endInclusive - valueRange.start
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         Text(
             title,
-            fontSize = 16.sp,
+            fontSize = MiuixTheme.textStyles.headline1.fontSize,
             fontWeight = FontWeight.Medium,
-            color = scheme.onSurface,
+            color = MiuixTheme.colorScheme.onBackground,
         )
         Spacer(Modifier.height(2.dp))
         Text(
             subtitle,
-            fontSize = 12.5.sp,
-            color = scheme.onSurfaceVariant,
-            lineHeight = 16.sp,
+            fontSize = MiuixTheme.textStyles.body2.fontSize,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(12.dp))
         LiquidSlider(

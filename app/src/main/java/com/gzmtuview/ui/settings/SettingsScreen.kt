@@ -13,12 +13,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,31 +54,36 @@ import com.gzmtuview.ui.feature.AccountScreen
 import com.gzmtuview.ui.feature.FeatureDisplayScreen
 import com.gzmtuview.ui.feature.PersonalizeScreen
 import com.gzmtuview.ui.glass.GlassDialog
-import com.gzmtuview.ui.glass.GlassIconButton
-import com.gzmtuview.ui.glass.GlassTopBar
-import com.gzmtuview.ui.theme.LightPageBase
+import com.gzmtuview.ui.theme.appCardBase
+import com.gzmtuview.ui.theme.appPageBase
 import com.gzmtuview.ui.update.UpdateCenter
 import com.gzmtuview.ui.wallpaper.Wallpaper
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
+import top.yukonga.miuix.kmp.icon.symbol.Document
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
+import top.yukonga.miuix.kmp.icon.symbol.SystemUpdate
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 版本号（与原生工程发布版本一致）。 */
-const val kAppVersion = "v0.1.7"
+const val kAppVersion = "v0.2.0"
 
 /**
  * 页面基色（对照第三方设置页截图）：浅色为中性灰、深色为深灰，
  * 分组卡片在其上以近白/更亮一档浮起，形成"灰底 + 白卡"的简洁层次。
- * 浅色用 [LightPageBase] 而不是 `surfaceContainer`：后者与卡片色只差 3%，
- * 高亮屏/平板上分组圆角完全看不出轮廓（2026-09-09 真机截图）。
+ * 浅色页面底为中性灰 [LightPageBase]，卡片为纯白；高亮屏上若分组轮廓过淡，
+ * 可把页底再加深一档（如 #F0F0F0）。
  */
 @Composable
-internal fun settingsPageBase(): Color =
-    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surface
-    else LightPageBase
+internal fun settingsPageBase(): Color = appPageBase()
 
 /** 分组卡片基色：与 [settingsPageBase] 相反的一档，构成浮起感。 */
 @Composable
-internal fun settingsCardBase(): Color =
-    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainer
-    else MaterialTheme.colorScheme.surface
+internal fun settingsCardBase(): Color = appCardBase()
 
 /**
  * 设置族页面根底色（含全局壁纸策略）：仅深色模式让位给壁纸，浅色模式恒为不透明
@@ -94,8 +96,8 @@ internal fun settingsPageBaseResolved(): Color =
 
 /**
  * 设置页：账号 / 功能 入口 + 关于信息。
- * 简洁分组列表（对照第三方设置页截图）：灰底 + 近白圆角分组 + 灰色小节标题 +
- * 纯文字行 + 发丝分隔线 + 浅灰 chevron；顶栏融入页面基色。
+ * Miuix 设置语言（对照 Miuix 文档示例）：折叠大标题玻璃顶栏 + 渐进模糊带 +
+ * SmallTitle 小节 + Card/BasicComponent 分组行。
  */
 @Composable
 fun SettingsScreen(
@@ -106,7 +108,6 @@ fun SettingsScreen(
     val app = GmuApplication.deps(ctx)
     var sub by remember { mutableStateOf<String?>(null) }
     var showProjectHomeConfirm by remember { mutableStateOf(false) }
-    var showLicense by remember { mutableStateOf(false) }
     // 彩蛋：连点「GZMTU View」5 次切换开屏摇一摇广告；两次点击间隔超过 1.5 秒重新计数
     var brandClicks by remember { mutableIntStateOf(0) }
     var brandLastClick by remember { mutableLongStateOf(0L) }
@@ -149,132 +150,36 @@ fun SettingsScreen(
                         dismissText = "取消",
                         onDismiss = { showProjectHomeConfirm = false },
                     )
-                    GlassDialog(
-                        visible = showLicense,
-                        onDismissRequest = { showLicense = false },
-                        title = "开源许可",
-                        textString = "本应用的液态玻璃效果基于 AndroidLiquidGlass" +
-                            "（作者 Kyant，Apache License 2.0）。\n\n" +
-                            "依赖：io.github.kyant0:backdrop:2.0.1、" +
-                            "io.github.kyant0:shapes:1.2.1\n" +
-                            "仓库：github.com/Kyant0/AndroidLiquidGlass\n\n" +
-                            "ui/glass 下的 LiquidSlider、LiquidBottomTab(s)、" +
-                            "LiquidGlassSwitch（上游 LiquidToggle）、" +
-                            "DampedDragAnimation、DragGestureInspector、Coroutines、" +
-                            "InteractiveHighlight 由该库 catalog 移植并按本项目需要修改，" +
-                            "版权归 Kyant 所有。\n\n" +
-                            "完整许可文本见仓库内 LICENSE、NOTICE 与 third_party/。\n\n" +
-                            "其余依赖（Jetpack Compose、Material 3、OkHttp、DataStore 等）" +
-                            "各自遵循其开源许可。",
-                        confirmText = "知道了",
-                        onConfirm = { showLicense = false },
-                    )
                 },
             ) {
-                val scheme = MaterialTheme.colorScheme
-                val pageBase = settingsPageBaseResolved()
-                // push 动画中主页随壳整体移动：顶栏改页内自绘并融入页面基色
-                Column(Modifier.fillMaxSize().background(pageBase)) {
-                    GlassTopBar(
-                        title = "设置",
-                        backgroundColor = pageBase,
-                        leading = {
-                            // 覆盖式进入的页面对应"返回"= 回课表主 tab（与系统返回键同语义）
-                            GlassIconButton(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                "返回",
-                                onClick = { onNavigate(0) },
-                            )
-                        },
-                    )
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
-                    ) {
-                        SectionLabel("通用")
-                        SettingsGroup {
-                            SettingsRow(
-                                title = "账号",
-                                subtitle = "管理账号信息",
-                                onClick = { sub = "account" },
-                            )
-                            GroupDivider()
-                            SettingsRow(
-                                title = "功能",
-                                subtitle = "管理 APP 的部分功能与 Beta 特性",
-                                onClick = { sub = "feature" },
-                            )
-                            GroupDivider()
-                            SettingsRow(
-                                title = "个性化（Beta）",
-                                subtitle = "自定义壁纸与玻璃背板",
-                                onClick = { sub = "personalization" },
-                            )
+                SettingsHome(
+                    updateChecking = UpdateCenter.checking,
+                    onBack = { onNavigate(0) },
+                    onOpenAccount = { sub = "account" },
+                    onOpenFeature = { sub = "feature" },
+                    onOpenPersonalization = { sub = "personalization" },
+                    onBrandClick = {
+                        val now = SystemClock.elapsedRealtime()
+                        brandClicks =
+                            if (now - brandLastClick > 1500L) 1 else brandClicks + 1
+                        brandLastClick = now
+                        if (brandClicks >= 5) {
+                            brandClicks = 0
+                            val enabled = !app.store.loadSplashAd()
+                            app.store.saveSplashAd(enabled)
+                            Toast.makeText(
+                                ctx,
+                                if (enabled) "开屏摇一摇广告已开启（连点 5 次可关闭）"
+                                else "开屏摇一摇广告已关闭",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
-
-                        Spacer(Modifier.height(28.dp))
-                        SectionLabel("关于")
-                        SettingsGroup {
-                            SettingsRow(
-                                title = "GZMTU View",
-                                subtitle = kAppVersion,
-                                showChevron = false,
-                                onClick = {
-                                    val now = SystemClock.elapsedRealtime()
-                                    brandClicks =
-                                        if (now - brandLastClick > 1500L) 1 else brandClicks + 1
-                                    brandLastClick = now
-                                    if (brandClicks >= 5) {
-                                        brandClicks = 0
-                                        val enabled = !app.store.loadSplashAd()
-                                        app.store.saveSplashAd(enabled)
-                                        Toast.makeText(
-                                            ctx,
-                                            if (enabled) "开屏摇一摇广告已开启（连点 5 次可关闭）"
-                                            else "开屏摇一摇广告已关闭",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                },
-                            )
-                            if (homeUrl != null) {
-                                GroupDivider()
-                                SettingsRow(
-                                    title = "项目主页",
-                                    subtitle = homeUrl.removePrefix("https://"),
-                                    onClick = { showProjectHomeConfirm = true },
-                                )
-                            }
-                            GroupDivider()
-                            SettingsRow(
-                                title = "开源许可",
-                                subtitle = "液态玻璃等第三方组件致谢",
-                                onClick = { showLicense = true },
-                            )
-                            GroupDivider()
-                            // 检查、下载、安装都走全局 UpdateDialogHost（自动检查同一条链路）
-                            SettingsRow(
-                                title = "检查更新",
-                                subtitle = if (UpdateCenter.checking) "检查中…" else "当前 $kAppVersion",
-                                onClick = { UpdateCenter.check(ctx, manual = true) },
-                            )
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "本应用为个人项目，非学校官方项目，仅限用于学习和研究目的。\n" +
-                                "课表、考试、成绩数据缓存当天有效；当天内再次打开不会重复访问教务系统，" +
-                                "如需获取最新变动，请在课表页或考试页点击刷新按钮手动更新。",
-                            fontSize = 11.5.sp,
-                            color = scheme.outline,
-                            lineHeight = 17.sp,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                    }
-                }
+                    },
+                    projectHomeUrl = homeUrl,
+                    onOpenProjectHome = { showProjectHomeConfirm = true },
+                    onOpenLicense = { sub = "license" },
+                    onCheckUpdate = { UpdateCenter.check(ctx, manual = true) },
+                )
             }
         },
         child = { key ->
@@ -291,19 +196,113 @@ fun SettingsScreen(
                 "feature" -> FeatureDisplayScreen(app = app, onBack = { sub = null })
 
                 "personalization" -> PersonalizeScreen(app = app, onBack = { sub = null })
+
+                "license" -> LicensesScreen(onBack = { sub = null })
             }
         },
     )
 }
 
+/** 设置主页内容：折叠大标题 + 通用/关于两张分组卡 + 脚注。 */
+@Composable
+private fun SettingsHome(
+    updateChecking: Boolean,
+    onBack: () -> Unit,
+    onOpenAccount: () -> Unit,
+    onOpenFeature: () -> Unit,
+    onOpenPersonalization: () -> Unit,
+    onBrandClick: () -> Unit,
+    projectHomeUrl: String?,
+    onOpenProjectHome: () -> Unit,
+    onOpenLicense: () -> Unit,
+    onCheckUpdate: () -> Unit,
+) {
+    SettingsPage(title = "设置", onBack = onBack, expandable = true) {
+        Spacer(Modifier.height(8.dp))
+        SettingsSectionTitle("通用")
+        SettingsCard {
+            SettingsMiuixRow(
+                title = "账号",
+                summary = "管理账号信息",
+                icon = MiuixIcons.Symbol.ContactsCircle.toImageVector(),
+                accent = SettingsAccents.Blue,
+                onClick = onOpenAccount,
+            )
+            SettingsMiuixRow(
+                title = "功能",
+                summary = "管理 APP 的部分功能与 Beta 特性",
+                icon = MiuixIcons.Symbol.Tune.toImageVector(),
+                accent = SettingsAccents.Green,
+                onClick = onOpenFeature,
+            )
+            SettingsMiuixRow(
+                title = "个性化（Beta）",
+                summary = "自定义壁纸与玻璃背板",
+                icon = MiuixIcons.Symbol.SystemPersonalization.toImageVector(),
+                accent = SettingsAccents.Purple,
+                onClick = onOpenPersonalization,
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SettingsSectionTitle("关于")
+        SettingsCard {
+            SettingsMiuixRow(
+                title = "GZMTU View",
+                summary = kAppVersion,
+                icon = MiuixIcons.Symbol.Info.toImageVector(),
+                accent = SettingsAccents.Gray,
+                showChevron = false,
+                onClick = onBrandClick,
+            )
+            if (projectHomeUrl != null) {
+                SettingsMiuixRow(
+                    title = "项目主页",
+                    summary = projectHomeUrl.removePrefix("https://"),
+                    icon = MiuixIcons.Symbol.Link.toImageVector(),
+                    accent = SettingsAccents.Blue,
+                    onClick = onOpenProjectHome,
+                )
+            }
+            SettingsMiuixRow(
+                title = "开源许可",
+                summary = "第三方组件、MiSans 字体与许可全文",
+                icon = MiuixIcons.Symbol.Document.toImageVector(),
+                accent = SettingsAccents.Orange,
+                onClick = onOpenLicense,
+            )
+            SettingsMiuixRow(
+                title = "检查更新",
+                summary = if (updateChecking) "检查中…" else "当前 $kAppVersion",
+                icon = MiuixIcons.Symbol.SystemUpdate.toImageVector(),
+                accent = SettingsAccents.Green,
+                onClick = onCheckUpdate,
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "本应用为个人项目，非学校官方项目，仅限用于学习和研究目的。\n" +
+                "课表、考试、成绩数据缓存当天有效；当天内再次打开不会重复访问教务系统，" +
+                "如需获取最新变动，请在课表页或考试页点击刷新按钮手动更新。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onBackgroundVariant,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        )
+    }
+}
+
 /** 近白圆角分组容器：裁剪子项按压高光到圆角内（捕获层子树内仅用色彩级 alpha，不用投影）。 */
 @Composable
-internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(
+    cardColor: Color = settingsCardBase(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(settingsCardBase()),
+            .background(cardColor),
         content = content,
     )
 }
@@ -320,12 +319,15 @@ internal fun GroupDivider() {
 
 /** 分组上方的小节标题（灰字，对齐行文字左缘）。 */
 @Composable
-internal fun SectionLabel(text: String) {
+internal fun SectionLabel(
+    text: String,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     Text(
         text,
         fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = color,
         modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
     )
 }
@@ -339,6 +341,7 @@ internal fun SectionLabel(text: String) {
 internal fun SettingsRow(
     title: String,
     subtitle: String? = null,
+    modifier: Modifier = Modifier,
     titleColor: Color? = null,
     showChevron: Boolean = true,
     onClick: (() -> Unit)? = null,
@@ -352,6 +355,7 @@ internal fun SettingsRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .then(modifier)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interaction, indication = null) { onClick() }

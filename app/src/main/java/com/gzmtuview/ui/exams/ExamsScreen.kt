@@ -1,71 +1,82 @@
 package com.gzmtuview.ui.exams
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTimeFilled
 import androidx.compose.material.icons.filled.BrowseGallery
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.EventNote
-import androidx.compose.material.icons.outlined.EventSeat
 import androidx.compose.material.icons.outlined.Grade
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gzmtuview.GmuApplication
+import com.gzmtuview.data.color.courseColorsForIndex
+import com.gzmtuview.data.color.kCoursePalette
 import com.gzmtuview.data.model.ExamRecord
 import com.gzmtuview.data.model.GradeRecord
 import com.gzmtuview.data.model.GradeStats
@@ -74,25 +85,46 @@ import com.gzmtuview.data.model.computeGradeStats
 import com.gzmtuview.data.model.examCountdownText
 import com.gzmtuview.data.model.parseExamStart
 import com.gzmtuview.data.net.ZFException
+import com.gzmtuview.ui.schedule.SchedulePageCache
 import com.gzmtuview.ui.sync.DailySync
 import com.gzmtuview.ui.ScreenScaffold
-import com.gzmtuview.ui.glass.AnchoredGlassMenu
 import com.gzmtuview.ui.glass.GlassDialog
-import com.gzmtuview.ui.glass.GlassIconButton
-import com.gzmtuview.ui.glass.GlassMenuDivider
-import com.gzmtuview.ui.glass.GlassMenuRow
-import com.gzmtuview.ui.glass.GlassTopBar
-import com.gzmtuview.ui.glass.SemesterPickerList
-import com.gzmtuview.ui.glass.TintedGlassButton
-import com.gzmtuview.ui.glass.progressiveBlur
-import com.gzmtuview.ui.settings.settingsPageBase
+import com.gzmtuview.ui.glass.GlassPopupSelectableItem
+import com.gzmtuview.ui.glass.Haptics
+import com.gzmtuview.ui.glass.CardGlassPipeline
+import com.gzmtuview.ui.glass.KyantMiuixBackdrop
+import com.gzmtuview.ui.glass.LayeredBackdrop
+import com.gzmtuview.ui.glass.rememberCardBlurColors
+import com.gzmtuview.ui.glass.LocalMiuixBackdrop
+import com.gzmtuview.ui.glass.LocalPageBackgroundBackdrop
+import com.gzmtuview.ui.glass.PageBackgroundBackdrop
+
 import com.gzmtuview.ui.wallpaper.Wallpaper
-import com.gzmtuview.ui.theme.Seed
-import com.gzmtuview.ui.settings.settingsCardBase
+import com.gzmtuview.ui.theme.appCardBase
+import com.gzmtuview.ui.theme.appPageBase
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
+import top.yukonga.miuix.kmp.blur.ProgressiveBlur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
+import top.yukonga.miuix.kmp.glass.GlassIconButton as MiuixGlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassTransformPopup
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.abs
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -181,17 +213,30 @@ fun ExamsScreen(
         app.store.displayPrefsFlow().collect { showCountdown = it.showExamCountdown }
     }
     var tab by remember { mutableIntStateOf(0) }
-    // 顶栏「选择学期」= 课表同款玻璃菜单：点学期即切换，不再走两步确认对话框
+    // 顶栏「选择学期」= Miuix 玻璃弹层：点学期即切换
     var semMenuOpen by remember { mutableStateOf(false) }
-    var semMenuClosing by remember { mutableStateOf(false) }
+    val semAnchor = rememberGlassPopupAnchor()
     var showRefreshConfirm by remember { mutableStateOf(false) }
     // 降级说明对话框（"回顾"按钮点击弹出）
     var showFallbackInfo by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { 2 })
+    // 两个 tab 的列表状态：顶栏玻璃带/按钮悬浮态跟随激活页的真实滚动
+    val examListState = rememberLazyListState()
+    val gradeListState = rememberLazyListState()
     // 滑动 Pager 时同步 tab 状态（顶栏学期标题、按钮高亮跟随激活页）
     LaunchedEffect(pagerState) {
         androidx.compose.runtime.snapshotFlow { pagerState.currentPage }.collect { tab = it }
+    }
+    // 大标题折叠与背景带进度（与文档示例同款滚动行为）
+    val scrollBehavior = MiuixScrollBehavior()
+    // 折叠阶段 contentOffset 仍为 0；开始为负 = 内容真正滚到分段 Tab 下方，此时玻璃才上场
+    val tabsMaterialShown by remember {
+        derivedStateOf {
+            // 有壁纸时标签条常驻滑动后的玻璃材质（模糊 + 阴影）：页面本身就是图，静止态
+            // 也给通透/投影；无壁纸仍按滚动状态显隐
+            Wallpaper.shownGlobally || scrollBehavior.state.contentOffset < -1f
+        }
     }
     // 激活页的降级信息（"回顾"按钮显隐 + 对话框文案）
     val activeFallback = if (pagerState.currentPage == 0) examFallback else gradeFallback
@@ -434,14 +479,10 @@ fun ExamsScreen(
         }
     }
 
-    val pageBase = settingsPageBase()
+    // 页面底色与课表页一致：主题 surface（壁纸全局显示时由 Wallpaper.pageBase 让位）
+    val pageBase = appPageBase()
 
-    fun closeSemesterMenu() {
-        if (semMenuOpen) {
-            semMenuOpen = false
-            semMenuClosing = true
-        }
-    }
+    
 
     ScreenScaffold(
         // 玻璃对话框挂主窗口 overlay 槽
@@ -464,53 +505,103 @@ fun ExamsScreen(
                 onDismissRequest = { showFallbackInfo = false },
                 title = "提示",
                 textString = "暂无本学期的$activeFallbackLabel，现在为你展示 ${activeCurrentLabel ?: ""} 的$activeFallbackLabel",
-                // 官方 DialogContent 规范：取消（玻璃胶囊）+ 好的（主题色胶囊）双按钮
+                // 提示型对话框：只需确认，不再给"取消"分流
                 confirmText = "好的",
                 onConfirm = { showFallbackInfo = false },
-                dismissText = "取消",
-                onDismiss = { showFallbackInfo = false },
             )
-            // 选择学期：与课表 ⋮ 菜单同款玻璃卡（同尺寸/字号/开合轨迹），点行即切换
-            AnchoredGlassMenu(
-                open = semMenuOpen,
-                icon = Icons.Outlined.CalendarMonth,
-                // 按钮中心距屏右 26dp、卡片右缘距屏右 12dp → 相对卡片右上角往左 14dp
-                anchorCenter = DpOffset((-14).dp, 24.dp),
-                onDismiss = { closeSemesterMenu() },
-                onClosed = { semMenuClosing = false },
-                content = {
-                    // 与课表菜单同构的标题行：点标题收回菜单
-                    GlassMenuRow(label = "学期选择") { closeSemesterMenu() }
-                    GlassMenuDivider()
-                    SemesterPickerList(
-                        semesters = semesters,
-                        selected = picked,
-                        accent = Color(0xFF3A8DCC),
-                        onSelect = { sem ->
-                            closeSemesterMenu()
-                            if (sem != picked) {
-                                picked = sem
-                                scope.launch { loadAll() }
-                            }
-                        },
-                    )
-                },
-            )
+            // 选择学期：Miuix 玻璃弹层，从顶栏日历按钮展开
+            Box(Modifier.fillMaxSize()) {
+                GlassTransformPopup(
+                    show = semMenuOpen,
+                    onDismissRequest = { semMenuOpen = false },
+                    anchor = semAnchor,
+                    backdrop = LocalMiuixBackdrop.current,
+                    anchorContent = {
+                        Icon(
+                            Icons.Outlined.CalendarMonth,
+                            null,
+                            Modifier.size(24.dp),
+                            tint = MiuixTheme.colorScheme.onSurface,
+                        )
+                    },
+                    sizing = GlassPopupSizing(minWidth = 200.dp, maxWidth = 240.dp),
+                ) {
+                    semesters.forEach { sem ->
+                        GlassPopupSelectableItem(
+                            text = sem.label,
+                            selected = sem == picked,
+                            onClick = {
+                                semMenuOpen = false
+                                if (sem != picked) {
+                                    picked = sem
+                                    scope.launch { loadAll() }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            // 宿主没有导航分发器时 Miuix 的预测性返回不生效，补一个普通返回
+            if (LocalNavigationEventDispatcherOwner.current == null) {
+                BackHandler(enabled = semMenuOpen) { semMenuOpen = false }
+            }
         },
     ) {
-            val listBackdrop = rememberLayerBackdrop()
             var headerPx by remember { mutableIntStateOf(0) }
             val headerTopPad = with(LocalDensity.current) { headerPx.toDp() }
-            // 磨砂只覆盖头部，头部下沿外只留一段渐隐收尾（不进列表留白，故不整体下移）；
-            // 满强度平台正好等于头部高度——再往下压就会把静止时列表首卡的顶部糊掉
-            val frostFade = 28.dp
-            val frostHeight = headerTopPad + frostFade
-            val frostHold = 1f - frostFade / frostHeight
+            // 顶栏背板 = 程序化背景（底色/壁纸/压暗，与页面底同构）+ 列表内容捕获：
+            // 壁纸画在页面外层，页面内捕获不到壁纸，用 PageBackgroundBackdrop 补齐背景后，
+            // 顶栏玻璃在有/无壁纸时都能折射滚动内容。
+            val contentBackdrop = rememberLayerBackdrop()
+            val bgBaseColor = rememberUpdatedState(pageBase)
+            val bgWallpaper = rememberUpdatedState(
+                if (Wallpaper.shownGlobally) {
+                    // 展示用壁纸（预烘模糊）：顶栏/标签条玻璃里的壁纸与页面同一张
+                    Wallpaper.displayBitmap.value ?: Wallpaper.bitmap.value
+                } else {
+                    null
+                },
+            )
+            val windowSizePx = LocalWindowInfo.current.containerSize
+            val pageBackground = remember(windowSizePx) {
+                PageBackgroundBackdrop(
+                    windowSizePx = windowSizePx,
+                    baseColor = { bgBaseColor.value },
+                    wallpaper = { bgWallpaper.value },
+                    dim = { Wallpaper.dim.value },
+                )
+            }
+            val barBackdrop = remember(pageBackground, contentBackdrop) {
+                KyantMiuixBackdrop(LayeredBackdrop(pageBackground, contentBackdrop))
+            }
+            // 背景带跟随页面背景：无壁纸时 = 页面底色（带与页面融为一体）；
+            // 有壁纸时 = 壁纸均色经压暗（与旧磨砂观感一致，避免白条/黑条）
+            val bandColor = Wallpaper.effectiveBackdropColor(pageBase)
+            // 颜色只留薄薄一层，模糊交给下面的渐进模糊带（对齐 Nexio 设置页的顶栏效果）
+            val bandBrush = remember(bandColor) {
+                GlassTopAppBarDefaults.bandBrush(bandColor.copy(alpha = 0.30f))
+            }
+            // 顶栏渐进模糊带：状态栏 + 折叠栏 + 分段 Tab（40 + 8）+ 10dp 出血，
+            // 半径沿高度从 12dp 收到 0；tint 用页面背景色，不写死 surface（避开白条/黑条）。
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val blurBandHeight = statusBarTop + TopAppBarDefaults.CollapsedHeight + 48.dp + 10.dp
+            val blurGradient = remember(blurBandHeight) {
+                ProgressiveBlur.Top.copy(curve = 0.6f)
+            }
+            // 色洗改为「纵向渐变遮罩」：均匀 SrcOver 会在模糊带底缘切出一条硬分界线，
+            // 标签条玻璃正好压在它上面。这里让 tint 随带高淡出，带底与页面无缝。
+            val bandTint = remember(bandColor) {
+                Brush.verticalGradient(
+                    0f to bandColor.copy(alpha = 0.20f),
+                    0.72f to bandColor.copy(alpha = 0.10f),
+                    1f to Color.Transparent,
+                )
+            }
             Box(Modifier.fillMaxSize().background(Wallpaper.pageBase(pageBase))) {
-                // 列表铺满整屏（含头部下方），顶部留白 = 实测头部高度，卡片可滚入头部下方
+                // 列表铺满整屏（含顶栏下方），顶部留白 = 实测顶栏高度，卡片可滚入顶栏下方
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier.fillMaxSize().layerBackdrop(listBackdrop),
+                    modifier = Modifier.fillMaxSize().layerBackdrop(contentBackdrop),
                 ) { page ->
                     if (page == 0) {
                         ExamTabContent(
@@ -519,6 +610,8 @@ fun ExamsScreen(
                             exams = exams,
                             showCountdown = showCountdown,
                             topPadding = headerTopPad,
+                            listState = examListState,
+                            nestedScrollConnection = scrollBehavior.nestedScrollConnection,
                             onRetry = { scope.launch { loadExams() } },
                         )
                     } else {
@@ -528,27 +621,32 @@ fun ExamsScreen(
                             grades = grades,
                             stats = gradeStats,
                             topPadding = headerTopPad,
+                            listState = gradeListState,
+                            nestedScrollConnection = scrollBehavior.nestedScrollConnection,
                             onRetry = { scope.launch { loadGrades() } },
                         )
                     }
                 }
-                // 磨砂层：独立装饰节点（无指针输入，触摸穿透给下方列表），必须排在头部之前
-                // 才垫在按钮底下。折射滚动列表，满强度区覆盖整个头部、渐隐收尾在头部下方缓冲带。
+                // 只采样内容、不含顶栏自身；画在顶栏之下、列表之上
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(frostHeight)
-                        .progressiveBlur(
-                            backdrop = listBackdrop,
-                            // 磨砂 tint 跟随壁纸有效背板色（均色经压暗）——否则浅色模式下
-                            // 近白 pageBase 会在壁纸上糊出一条白带（用户反馈「白色遮罩很丑」）。
-                            // 无壁纸时回落 pageBase，行为不变。
-                            tint = Wallpaper.effectiveBackdropColor(pageBase),
-                            blurRadius = 40.dp,
-                            tintIntensity = 0.9f,
-                            holdFraction = frostHold,
+                        .height(blurBandHeight)
+                        .progressiveTextureBlur(
+                            backdrop = barBackdrop,
+                            shape = RectangleShape,
+                            blurRadius = 12f,
+                            gradient = blurGradient,
                         ),
+                )
+                // 顶栏色洗：渐变淡出，避免在标签条下方出现一条直边
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(blurBandHeight)
+                        .background(bandTint),
                 )
                 Column(
                     Modifier
@@ -556,62 +654,80 @@ fun ExamsScreen(
                         .fillMaxWidth()
                         .onSizeChanged { headerPx = it.height },
                 ) {
-                    // 页内常驻顶栏（学期标题 + 刷新/选择学期玻璃按钮），底色透明露出磨砂
-                    GlassTopBar(
+                    // Miuix 玻璃顶栏（文档 demo 形态）：大标题随滚动折叠，颜色带只做淡着色
+                    GlassTopAppBar(
                         title = currentSemester?.label ?: "考试",
-                        backgroundColor = Color.Transparent,
-                        // 顶栏落在壁纸/深色磨砂上：标题按背板亮度自适应取深墨或亮墨
-                        contentColor = Wallpaper.adaptiveInk(MaterialTheme.colorScheme.onSurface),
-                    ) {
-                        // 刷新按钮全程保留：菜单卡收起时左缘扫过按钮，真实按钮会随
-                        // 遮挡解除自然露出；旧的「整段换成 Spacer」会让按钮消失到动画结束
-                        GlassIconButton(Icons.Filled.Refresh, "刷新", onClick = { showRefreshConfirm = true })
-                        Spacer(Modifier.width(8.dp))
-                        if (semMenuOpen || semMenuClosing) {
-                            Spacer(Modifier.size(36.dp))
-                        } else {
-                            GlassIconButton(
-                                Icons.Outlined.CalendarMonth,
-                                "选择学期",
-                                onClick = { if (semesters.isNotEmpty()) semMenuOpen = true },
-                            )
-                        }
-                    }
-                    // tab 切换：着色液态玻璃按钮（对齐体测页性别按钮范式），
-                    // 选中随 Pager 页实时联动（点击 animateScrollToPage / 滑动反向高亮）
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TintedGlassButton(
-                            label = "考试时间",
-                            icon = Icons.Filled.AccessTimeFilled,
-                            selected = pagerState.currentPage == 0,
-                            tint = Color(0xFF3A8DCC),
-                            pulseKey = pagerState.currentPage,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        TintedGlassButton(
-                            label = "成绩",
-                            icon = Icons.Rounded.Assessment,
-                            selected = pagerState.currentPage == 1,
-                            tint = Color(0xFF34B87A),
-                            pulseKey = pagerState.currentPage,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                        )
-                        // 降级提醒：当前学期无安排回退展示旧学期时常亮（条件同原横幅），
-                        // 点击弹对话框说明（文案与原横幅一致）
-                        if (activeFallback != null) {
+                        largeTitle = currentSemester?.label ?: "考试",
+                        backdrop = barBackdrop,
+                        scrollBehavior = scrollBehavior,
+                        bandBrush = bandBrush,
+                        actions = {
+                            // 降级提醒：回退展示旧学期时出现，点击弹说明
+                            if (activeFallback != null) {
+                                MiuixGlassIconButton(
+                                    onClick = { showFallbackInfo = true },
+                                    inheritTopBarMaterial = false,
+                                    backdrop = barBackdrop,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.BrowseGallery,
+                                        "回顾中，点按查看说明",
+                                        tint = MiuixTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            MiuixGlassIconButton(
+                                onClick = {
+                                    Haptics.tap()
+                                    showRefreshConfirm = true
+                                },
+                                inheritTopBarMaterial = false,
+                                backdrop = barBackdrop,
+                            ) {
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    "刷新",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
                             Spacer(Modifier.width(8.dp))
-                            TintedGlassButton(
-                                label = "回顾中",
-                                icon = Icons.Filled.BrowseGallery,
-                                selected = true,
-                                tint = Color(0xFFFC3C57),
-                                onClick = { showFallbackInfo = true },
-                            )
-                        }
+                            MiuixGlassIconButton(
+                                onClick = {
+                                    Haptics.tap()
+                                    if (semesters.isNotEmpty()) semMenuOpen = true
+                                },
+                                modifier = Modifier.glassPopupAnchor(semAnchor, cornerRadius = 22.dp),
+                                inheritTopBarMaterial = false,
+                                backdrop = barBackdrop,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.CalendarMonth,
+                                    "选择学期",
+                                    Modifier
+                                        .size(24.dp)
+                                        .glassPopupAnchorContent(semAnchor),
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+                        },
+                    )
+                    // 放在 GlassTopAppBar 之外（不在 GlassHeaderContext 内），不套 actionBar 遮罩，
+                    // 玻璃才真正通透、能透出模糊内容；内容进入下方时从静止轨道淡入玻璃（对齐 Nexio）。
+                    // 页面底改为中性灰后白轨边界自然可辨，投影交回组件随材质出现，不再常驻托底。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    ) {
+                        GlassSegmentedTabRow(
+                            tabs = listOf("考试时间", "成绩"),
+                            selectedIndex = pagerState.currentPage,
+                            onSelect = { scope.launch { pagerState.animateScrollToPage(it) } },
+                            backdrop = barBackdrop,
+                            surfaceAlpha = if (tabsMaterialShown) 1f else 0f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -630,6 +746,8 @@ private fun ExamTabContent(
     exams: List<ExamRecord>,
     showCountdown: Boolean,
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    listState: LazyListState,
+    nestedScrollConnection: NestedScrollConnection,
     onRetry: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -656,9 +774,21 @@ private fun ExamTabContent(
                         Text("暂无考试安排")
                     }
                 }
-                else -> LazyColumn(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp), contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 100.dp)) {
-                    itemsIndexed(exams) { _, e ->
-                        ExamCard(e, showCountdown, scheme)
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(nestedScrollConnection)
+                        .padding(start = 16.dp, end = 16.dp),
+                    contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 100.dp),
+                ) {
+                    // 所有考试并进一张磨砂卡，行内排版对齐搜索页结果行
+                    item {
+                        ExamCardSurface {
+                            exams.forEach { e ->
+                                ExamRow(e, showCountdown, scheme)
+                            }
+                        }
                         Spacer(Modifier.height(12.dp))
                     }
                 }
@@ -667,45 +797,127 @@ private fun ExamTabContent(
     }
 }
 
+/** 一门考试一行：左课程色条 + 课程名（右侧倒计时）+ 时间地点 + 考试名称/学院，排版对齐搜索页。 */
 @Composable
-private fun ExamCard(e: ExamRecord, showCountdown: Boolean, scheme: androidx.compose.material3.ColorScheme) {
+private fun ExamRow(
+    e: ExamRecord,
+    showCountdown: Boolean,
+    scheme: androidx.compose.material3.ColorScheme,
+) {
+    val miuix = MiuixTheme.colorScheme
+    val name = if (e.kcmc.isEmpty()) "未知课程" else e.kcmc
+    val colorIndex = SchedulePageCache.courseColorIndexState.value
+    val index = colorIndex?.get(name) ?: (abs(name.hashCode()) % kCoursePalette.size)
+    val accent = courseColorsForIndex(index, isSystemInDarkTheme()).second
     val start = parseExamStart(e.kssj)
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(settingsCardBase())
-            .padding(16.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    val room = listOf(e.xqmc, e.jxlmc, e.cdmc).filter { it.isNotEmpty() }.joinToString(" ")
+    val timeLine = buildString {
+        append(e.kssj)
+        if (room.isNotEmpty()) append(" · ").append(room)
+        if (e.zwh.isNotEmpty()) append(" · 座位 ").append(e.zwh)
+    }
+    val metaLine = listOf(e.ksmc, e.kkxy).filter { it.isNotEmpty() }.joinToString(" · ")
+    // IntrinsicSize.Min：色条高度 = 左侧「标题 + 第二行」的实际占高，换行/字号变化都跟得上
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(
+                Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent),
+            )
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (e.kcmc.isEmpty()) "未知课程" else e.kcmc,
-                    fontSize = 16.sp, fontWeight = FontWeight.W600)
-                if (e.ksmc.isNotEmpty()) {
-                    Text(e.ksmc, fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp))
-                }
-            }
-            if (showCountdown && start != null) {
-                examCountdownText(start)?.let { text ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.W700,
-                        color = countdownColor(scheme, start),
-                        modifier = Modifier.padding(start = 8.dp),
+                        name,
+                        modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.headline2,
+                        fontWeight = FontWeight.Medium,
+                        color = miuix.onSurfaceContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (showCountdown && start != null) {
+                        examCountdownText(start)?.let { text ->
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text,
+                                style = MiuixTheme.textStyles.footnote2,
+                                fontWeight = FontWeight.W700,
+                                color = countdownColor(scheme, start),
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    timeLine,
+                    style = MiuixTheme.textStyles.body2,
+                    color = miuix.onSurfaceVariantSummary,
+                )
             }
         }
-        Spacer(Modifier.height(10.dp))
-        InfoRow(scheme, Icons.Outlined.Schedule, "考试时间", e.kssj)
-        val place = listOf(e.xqmc, e.jxlmc, e.cdmc).filter { it.isNotEmpty() }.joinToString(" ")
-        InfoRow(scheme, Icons.Outlined.LocationOn, "地点", place)
-        if (e.zwh.isNotEmpty()) InfoRow(scheme, Icons.Outlined.EventSeat, "座位号", e.zwh)
-        if (e.kkxy.isNotEmpty()) InfoRow(scheme, Icons.Outlined.AccountBalance, "开课学院", e.kkxy)
+        if (metaLine.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                metaLine,
+                style = MiuixTheme.textStyles.footnote1,
+                lineHeight = 19.sp,
+                color = miuix.onSurfaceVariantSummary.copy(alpha = 0.8f),
+                modifier = Modifier.padding(start = 16.dp),
+            )
+        }
     }
 }
+
+/**
+ * 考试/成绩列表卡（Nexio「关于应用」配方）：卡面透明，对「只有背景」的采样源
+ * （[LocalPageBackgroundBackdrop]：页面底色 + 壁纸 + 压暗，不含任何卡片/列表内容）
+ * 做磨砂 —— 圆角内重度模糊 + 颜色混合层。流动/复杂的壁纸被平均成低对比度
+ * 柔光底板（保留色彩 = 通透），白/暗混合把局部对比度拉回（文字始终可读）。
+ * 采样源只有背景，不存在列表自采样；着色器不可用时退回不透明实色卡。
+ *
+ * 不用 [top.yukonga.miuix.kmp.blur.textureBlur]：它默认要求离屏合成，元素高度超过
+ * Miuix 的 4096px 纹理上限后表面会按 4096px 分块回放，成绩长卡的接缝在卡内是
+ * 一条可见横线。[CardGlassPipeline] 以同一套效果改为单遍直绘（内容全为
+ * SrcOver 文字、无 drawFront，直绘安全），分段与接缝随之消失。
+ */
+@Composable
+private fun ExamCardSurface(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val radius = 20.dp
+    val shape = remember(radius) { RoundedCornerShape(radius) }
+    val pageBg = LocalPageBackgroundBackdrop.current
+    val bgBackdrop = remember(pageBg) { pageBg?.let { KyantMiuixBackdrop(it) } }
+    val glass = bgBackdrop != null && isRuntimeShaderSupported()
+    val blurColors = rememberCardBlurColors()
+    val pipeline = remember(shape, blurColors) { CardGlassPipeline(shape, blurColors) }
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (glass) {
+                    Modifier.drawBackdrop(backdrop = bgBackdrop!!, pipeline = pipeline)
+                } else {
+                    Modifier
+                },
+            ),
+        cornerRadius = radius,
+        insideMargin = PaddingValues(0.dp),
+        colors = CardDefaults.defaultColors(
+            color = if (glass) Color.Transparent else appCardBase(),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        content = content,
+    )
+}
+
+
 
 /** 倒计时颜色：>7 天主题蓝；≤7 天橙；当天主题蓝；已过弱灰。 */
 private fun countdownColor(scheme: androidx.compose.material3.ColorScheme, start: LocalDateTime): Color {
@@ -728,6 +940,8 @@ private fun GradeTabContent(
     grades: List<GradeRecord>,
     stats: GradeStats,
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    listState: LazyListState,
+    nestedScrollConnection: NestedScrollConnection,
     onRetry: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -753,21 +967,24 @@ private fun GradeTabContent(
                         Text("暂无成绩记录")
                     }
                 }
-                else -> LazyColumn(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp), contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 100.dp)) {
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(nestedScrollConnection)
+                        .padding(start = 16.dp, end = 16.dp),
+                    contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 100.dp),
+                ) {
                     item {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(settingsCardBase())
-                                .padding(16.dp),
-                        ) {
-                            StatItem("总学分", "%.1f".format(stats.totalCredits), scheme, Modifier.weight(1f))
-                            StatItem("平均绩点", "%.2f".format(stats.avgGpa), scheme, Modifier.weight(1f))
+                        ExamCardSurface {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+                                StatItem("总学分", "%.1f".format(stats.totalCredits), scheme, Modifier.weight(1f))
+                                StatItem("平均绩点", "%.2f".format(stats.avgGpa), scheme, Modifier.weight(1f))
+                            }
+                            grades.forEach { g ->
+                                GradeRow(g, scheme)
+                            }
                         }
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    itemsIndexed(grades) { _, g ->
-                        GradeCard(g, scheme)
                         Spacer(Modifier.height(12.dp))
                     }
                 }
@@ -776,48 +993,75 @@ private fun GradeTabContent(
     }
 }
 
+/** 一门成绩一行：左课程色条 + 课程名（右侧成绩）+ 学分绩点性质 + 课程号/考试/备注，排版对齐搜索页。 */
 @Composable
-private fun GradeCard(g: GradeRecord, scheme: androidx.compose.material3.ColorScheme) {
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(settingsCardBase())
-            .padding(16.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Text(if (g.kcmc.isEmpty()) "未知课程" else g.kcmc,
-                fontSize = 15.sp, fontWeight = FontWeight.W600,
-                modifier = Modifier.weight(1f))
-            Text(if (g.cj.isEmpty()) "-" else g.cj,
-                fontSize = 18.sp, fontWeight = FontWeight.W700,
-                color = cjColor(g.cj))
-        }
-        if (g.kch.isNotEmpty()) {
-            Text(g.kch, fontSize = 11.sp, color = scheme.outline,
-                modifier = Modifier.padding(top = 2.dp))
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth()) {
-            ChipText("学分", "%.1f".format(g.xf), scheme, Modifier.weight(1f))
-            if (g.jd.isNotEmpty()) ChipText("绩点", g.jd, scheme, Modifier.weight(1f))
-            if (g.kcxzmc.isNotEmpty()) ChipText("性质", g.kcxzmc, scheme, Modifier.weight(1f))
-        }
-        if (g.ksxz.isNotEmpty() || g.cjbz.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth()) {
-                if (g.ksxz.isNotEmpty()) ChipText("考试", g.ksxz, scheme, Modifier.weight(1f))
-                if (g.cjbz.isNotEmpty()) ChipText("备注", g.cjbz, scheme, Modifier.weight(1f))
+private fun GradeRow(
+    g: GradeRecord,
+    scheme: androidx.compose.material3.ColorScheme,
+) {
+    val miuix = MiuixTheme.colorScheme
+    val name = if (g.kcmc.isEmpty()) "未知课程" else g.kcmc
+    val colorIndex = SchedulePageCache.courseColorIndexState.value
+    val index = colorIndex?.get(name) ?: (abs(name.hashCode()) % kCoursePalette.size)
+    val accent = courseColorsForIndex(index, isSystemInDarkTheme()).second
+    val statLine = buildString {
+        append("学分 ").append("%.1f".format(g.xf))
+        if (g.jd.isNotEmpty()) append(" · 绩点 ").append(g.jd)
+        if (g.kcxzmc.isNotEmpty()) append(" · ").append(g.kcxzmc)
+    }
+    val metaLine = listOf(g.kch, g.ksxz, g.cjbz).filter { it.isNotEmpty() }.joinToString(" · ")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(
+                Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.headline2,
+                        fontWeight = FontWeight.Medium,
+                        color = miuix.onSurfaceContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (g.cj.isEmpty()) "-" else g.cj,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.W700,
+                        color = cjColor(g.cj),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    statLine,
+                    style = MiuixTheme.textStyles.body2,
+                    color = miuix.onSurfaceVariantSummary,
+                )
             }
+        }
+        if (metaLine.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                metaLine,
+                style = MiuixTheme.textStyles.footnote1,
+                lineHeight = 19.sp,
+                color = miuix.onSurfaceVariantSummary.copy(alpha = 0.8f),
+                modifier = Modifier.padding(start = 16.dp),
+            )
         }
     }
 }
 
-/** 成绩/绩点数值强调色：深色下 Seed(0061A4) 落在暗卡上对比度过低，换亮一档航海蓝 */
-@Composable
-private fun gradeAccent(): Color =
-    if (isSystemInDarkTheme()) Color(0xFF9CCAFF) else Seed
-
-/** 不及格/警示橙：深色下提亮保证可读 */
+/** 成绩数值：常规用中性墨色压在磨砂底上；不及格才保留警示橙。 */
 @Composable
 private fun gradeWarn(): Color =
     if (isSystemInDarkTheme()) Color(0xFFFFB26B) else Color(0xFFEF6C00)
@@ -825,7 +1069,7 @@ private fun gradeWarn(): Color =
 @Composable
 private fun cjColor(cj: String): Color {
     val v = cj.toDoubleOrNull()
-    return if (v != null && v < 60) gradeWarn() else gradeAccent()
+    return if (v != null && v < 60) gradeWarn() else MiuixTheme.colorScheme.onSurfaceContainer
 }
 
 // ---- 公共小组件 ----
@@ -859,33 +1103,9 @@ private fun ErrorView(message: String, onRetry: () -> Unit, topPadding: androidx
 private fun StatItem(label: String, value: String, scheme: androidx.compose.material3.ColorScheme, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, fontSize = 22.sp, fontWeight = FontWeight.W700,
-            color = gradeAccent())
+            color = MiuixTheme.colorScheme.onSurfaceContainer)
         Spacer(Modifier.height(2.dp))
         Text(label, fontSize = 12.sp, color = scheme.onSurfaceVariant)
     }
 }
 
-@Composable
-private fun ChipText(label: String, value: String, scheme: androidx.compose.material3.ColorScheme, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text("$label：", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-        Text(value, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun InfoRow(
-    scheme: androidx.compose.material3.ColorScheme,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    value: String,
-) {
-    if (value.isEmpty()) return
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Top) {
-        Icon(icon, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
-        Text(label, fontSize = 13.sp, color = scheme.onSurfaceVariant,
-            modifier = Modifier.width(64.dp))
-        Text(value, fontSize = 13.sp, modifier = Modifier.weight(1f))
-    }
-}

@@ -8,6 +8,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -43,15 +44,15 @@ object Wallpaper {
     /** 取色采样边长（逐像素求均值只在 16×16 上做）。 */
     private const val SAMPLE_EDGE = 16
 
-    /** 条带行数：末 4 行 ≈ 壁纸下部 25%，覆盖底栏 + 步进器所在区域。 */
+    /** 条带行数：末 4 行 ≈ 壁纸下部 25%，覆盖玻璃底栏所在区域。 */
     private const val BAND_ROWS = 4
 
     /** 亮背板阈值：亮度高于它走「浅底深墨」，否则「深底亮墨」。 */
     private const val LIGHT_BACKDROP_LUM = 0.5f
 
     /** 浅底用的深墨 / 深底用的亮墨（[adaptiveInk] 与底部 chrome 共用同一组）。 */
-    private val InkOnLight = Color(0xFF14181D)
-    private val InkOnDark = Color(0xFFF4F6F8)
+    private val InkOnLight = Color(0xFF161616)
+    private val InkOnDark = Color(0xFFF6F6F6)
 
     val enabled = mutableStateOf(false)
 
@@ -66,11 +67,18 @@ object Wallpaper {
 
     val bitmap = mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
 
+    /**
+     * 展示用壁纸：按 [blur] 预烘的模糊版本（0 时就是原图）。
+     * 页面与所有程序化背板共用这一张，模糊口径完全一致；
+     * 预烘后绘制不再走 Modifier.blur（每帧模糊会把滚动帧率拖垮，实测 p90 27ms → 13ms）。
+     */
+    val displayBitmap = mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+
     /** 壁纸平均色（解码/导入时算一次）：驱动直接画在背板上的文字自适应取色。 */
     val avgColor = mutableStateOf(Color.Unspecified)
 
     /**
-     * 壁纸**屏幕下缘条带**均色（与 [avgColor] 同一次采样算出）：驱动底栏/步进器的深浅样式。
+     * 壁纸**屏幕下缘条带**均色（与 [avgColor] 同一次采样算出）：驱动玻璃底栏的深浅样式。
      * 整图均色会把顶部天空、亮部一起平均掉，判不出底栏背后到底是亮是暗。
      */
     val bottomColor = mutableStateOf(Color.Unspecified)
@@ -189,7 +197,7 @@ object Wallpaper {
     }
 
     /**
-     * 屏幕下缘的浮层 chrome（玻璃标签栏、周次步进器）该走深色还是浅色样式。
+     * 屏幕下缘的浮层 chrome（玻璃标签栏）该走深色还是浅色样式。
      *
      * 这两处玻璃折射的是【壁纸下部】，跟整图均色常常相反（天空亮、地面暗），
      * 所以判定只能用 [bottomLuminance]；否则浅色主题在暗地面壁纸上会画出
@@ -211,17 +219,6 @@ object Wallpaper {
     fun chromeInk(fallback: Color, backdropIsWallpaper: Boolean = shown): Color {
         if (bottomLuminance() < 0f || !backdropIsWallpaper) return fallback
         return if (prefersDarkChrome(true)) InkOnDark else InkOnLight
-    }
-
-    /**
-     * 底栏 chrome 的容器底色（调用方自己 `.copy(alpha=…)` 后当磨砂 wash）：
-     * 与 [chromeInk] 反向配对——浅底配深墨、深底配亮墨。
-     * 壁纸不决定时返回 [fallback]（主题 surface），保持无壁纸时的既有观感。
-     */
-    @Composable
-    fun chromeContainer(fallback: Color, backdropIsWallpaper: Boolean = shown): Color {
-        if (bottomLuminance() < 0f || !backdropIsWallpaper) return fallback
-        return if (prefersDarkChrome(true)) Color(0xFF121212) else Color(0xFFFAFAFA)
     }
 
     /** 启动挂载（Application.onCreate）：偏好同步读，位图解码丢给 IO 协程。 */
@@ -246,6 +243,7 @@ object Wallpaper {
             // 文件被清理（如「清除数据」外的手动删档）：开关跟着落回，避免设置页显示开着却无图
             enabled.value = false
             bitmap.value = null
+            displayBitmap.value = null
             avgColor.value = Color.Unspecified
             bottomColor.value = Color.Unspecified
             return@withContext
@@ -254,11 +252,15 @@ object Wallpaper {
         if (bmp == null) {
             enabled.value = false
             bitmap.value = null
+            displayBitmap.value = null
             avgColor.value = Color.Unspecified
             bottomColor.value = Color.Unspecified
         } else {
             sampleAverages(bmp)
-            bitmap.value = bmp.asImageBitmap()
+            val image = bmp.asImageBitmap()
+            bitmap.value = image
+            displayBitmap.value = image
+            scheduleDisplayRebuild(ctx, immediate = true)
         }
     }
 
@@ -308,7 +310,10 @@ object Wallpaper {
             return@withContext "壁纸保存失败"
         }
         sampleAverages(sized)
-        bitmap.value = sized.asImageBitmap()
+        val image = sized.asImageBitmap()
+        bitmap.value = image
+        displayBitmap.value = image
+        scheduleDisplayRebuild(ctx, immediate = true)
         null
     }
 
@@ -340,6 +345,88 @@ object Wallpaper {
         blur.value = v
         val store = GmuApplication.deps(ctx).store
         blurSaveJob = debouncedSave(blurSaveJob) { store.saveWallpaperBlur(v) }
+        // 模糊立即作用到展示位图（防抖 120ms）：拖动过程按段刷新，松手一次定稿
+        scheduleDisplayRebuild(ctx, immediate = false)
+    }
+
+    private val displayScope = CoroutineScope(Dispatchers.Default)
+    private var displayJob: Job? = null
+
+    /**
+     * 预烘「展示用壁纸」：按当前 [blur] 做高斯近似模糊。
+     *
+     * 做法：缩小 1/n → 3 轮盒式模糊 → 绘制时双线性放大。n 与半径挂钩，
+     * 观感与原先 Modifier.blur 大半径效果对齐；缩略图只有几百像素宽，
+     * 烘一次几十毫秒，之后每帧绘制只是一次普通位图拉伸。
+     */
+    private fun scheduleDisplayRebuild(ctx: Context, immediate: Boolean) {
+        displayJob?.cancel()
+        displayJob = displayScope.launch {
+            if (!immediate) delay(120)
+            val src = bitmap.value ?: return@launch
+            val radiusDp = blur.value
+            displayBitmap.value = if (radiusDp <= 0.5f) {
+                src
+            } else {
+                val density = ctx.resources.displayMetrics.density
+                soften(src, radiusDp * density) ?: src
+            }
+        }
+    }
+
+    private fun soften(src: androidx.compose.ui.graphics.ImageBitmap, radiusPx: Float): androidx.compose.ui.graphics.ImageBitmap? =
+        runCatching {
+            val bmp = src.asAndroidBitmap()
+            val n = (radiusPx / 4f).roundToInt().coerceIn(2, 64)
+            val w = (bmp.width / n).coerceAtLeast(8)
+            val h = (bmp.height / n).coerceAtLeast(8)
+            val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+            val blurred = boxBlur(small, ((radiusPx / n) / 2f).roundToInt().coerceIn(1, 8))
+            if (blurred !== small) small.recycle()
+            blurred.asImageBitmap()
+        }.getOrNull()
+
+    /** 3 轮横纵盒式模糊 ≈ 高斯；只在小图上做，代价可忽略。 */
+    private fun boxBlur(src: Bitmap, radius: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h).also { src.getPixels(it, 0, w, 0, 0, w, h) }
+        val tmp = IntArray(w * h)
+        repeat(3) {
+            boxBlurPass(pixels, tmp, w, h, radius, horizontal = true)
+            boxBlurPass(tmp, pixels, w, h, radius, horizontal = false)
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+            it.setPixels(pixels, 0, w, 0, 0, w, h)
+        }
+    }
+
+    private fun boxBlurPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        val outer = if (horizontal) h else w
+        val len = if (horizontal) w else h
+        val stride = if (horizontal) 1 else w
+        val win = 2 * r + 1
+        for (o in 0 until outer) {
+            val base = if (horizontal) o * w else o
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            for (i in -r..r) {
+                val p = src[base + i.coerceIn(0, len - 1) * stride]
+                sa += p ushr 24
+                sr += (p shr 16) and 0xFF
+                sg += (p shr 8) and 0xFF
+                sb += p and 0xFF
+            }
+            for (i in 0 until len) {
+                dst[base + i * stride] = ((sa / win) shl 24) or
+                    ((sr / win) shl 16) or ((sg / win) shl 8) or (sb / win)
+                val pOut = src[base + (i - r).coerceIn(0, len - 1) * stride]
+                val pIn = src[base + (i + r + 1).coerceIn(0, len - 1) * stride]
+                sa += (pIn ushr 24) - (pOut ushr 24)
+                sr += ((pIn shr 16) and 0xFF) - ((pOut shr 16) and 0xFF)
+                sg += ((pIn shr 8) and 0xFF) - ((pOut shr 8) and 0xFF)
+                sb += (pIn and 0xFF) - (pOut and 0xFF)
+            }
+        }
     }
 
     /**

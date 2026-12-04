@@ -20,3 +20,18 @@ This product bundles a small offline weather archive derived from Open-Meteo
 forecast data (https://open-meteo.com/), Copyright Open-Meteo, licensed under
 CC-BY 4.0. The attribution is also embedded in
 app/src/main/assets/weather_pack.json.
+
+This product bundles the MiSans Latin VF font
+(app/src/main/assets/fonts/MiSansLatinVF.ttf), Copyright Xiaomi Inc.,
+used under the MiSans font license agreement
+(https://hyperos.mi.com/font/en/misans/). The font file is used unmodified
+and is not sold separately.
+
+This product includes code derived from NexioUI
+(https://github.com/HaoZai000/NexioUI), Copyright 2026 HaoZai000, licensed
+under the Apache License, Version 2.0. The derived file is
+app/src/main/java/com/gzmtuview/ui/glass/DynamicBackground.kt (the background
+painter pipeline and AGSL fragment ported from NexioUI's BgEffect components,
+modified for this project). NexioUI's NOTICE contents are reproduced at
+third_party/NexioUI-NOTICE.txt; a copy of the Apache-2.0 license text is at
+third_party/NexioUI-LICENSE.txt.

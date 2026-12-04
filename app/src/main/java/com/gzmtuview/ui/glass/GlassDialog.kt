@@ -6,6 +6,7 @@
  */
 package com.gzmtuview.ui.glass
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -123,13 +124,16 @@ fun GlassDialog(
     }
     if (!shown) return
 
+    // 系统返回先关对话框，而不是穿透到页面（此前课表/考试页会直接退出或切 tab）
+    BackHandler { onDismissRequest() }
+
     val isLightTheme = !isSystemInDarkTheme()
     val contentColor = if (isLightTheme) Color.Black else Color.White
     val containerColor =
         if (isLightTheme) Color(0xFFFAFAFA).copy(0.6f)
         else Color(0xFF121212).copy(0.4f)
     val dimColor =
-        if (isLightTheme) Color(0xFF29293A).copy(0.23f)
+        if (isLightTheme) Color(0xFF2A2A2A).copy(0.23f)
         else Color(0xFF121212).copy(0.56f)
     val accentColor = MaterialTheme.colorScheme.primary
 
@@ -154,14 +158,20 @@ fun GlassDialog(
                 .background(dimColor)
                 .clickable(interactionSource = null, indication = null) { onDismissRequest() }
         )
+        // 外圈只留 8dp：面板自身的水平留白由动画层内的 32dp 阴影缓冲区补齐
+        // （8 + 32 = 40，最终面板宽度与旧版一致）
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 40.dp),
+                .padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
+                    // 阴影缓存必须在缩放/淡入层【之内】：默认 shadow 画在面板边界外，
+                    // 如果离屏层只包住面板，动画期间阴影会被裁掉，动画结束层解除时才
+                    // 整块出现（用户反馈的「阴影瞬间出现」）。四周 32dp 让阴影有绘制空间，
+                    // 并随 alpha/scale 一起淡入、缩放。
                     .graphicsLayer {
                         // 从外到内打开：scale 1.08→1（收回反向 1→1.08），
                         // alpha 同步 0→1；比从内弹出的观感更轻柔
@@ -171,89 +181,95 @@ fun GlassDialog(
                         scaleY = scale
                         alpha = v
                     }
-                    .drawBackdrop(
-                        backdrop = LocalAppBackdrop.current,
-                        shape = { RoundedRectangle(48f.dp) },
-                        effects = {
-                            colorControls(
-                                brightness = if (isLightTheme) 0.2f else 0f,
-                                saturation = 1.5f,
-                            )
-                            blur((if (isLightTheme) 16f else 8f).dp.toPx())
-                            lens(24f.dp.toPx(), 48f.dp.toPx(), depthEffect = true)
-                        },
-                        highlight = { Highlight.Plain },
-                        onDrawSurface = { drawRect(containerColor) },
-                    )
-                    .widthIn(max = widthCap)
+                    .widthIn(max = widthCap + 64.dp)
                     .fillMaxWidth()
+                    .padding(32.dp)
             ) {
-                Column {
-                    Text(
-                        title,
-                        Modifier.padding(28.dp, 24.dp, 28.dp, 12.dp),
-                        fontSize = 24.sp,
-                        lineHeight = 30.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = contentColor,
-                    )
-                    if (textString != null) {
-                        Text(
-                            textString,
-                            Modifier.padding(24.dp, 12.dp, 24.dp, 12.dp),
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            color = contentColor.copy(0.68f),
+                Box(
+                    Modifier
+                        .drawBackdrop(
+                            backdrop = LocalAppBackdrop.current,
+                            shape = { RoundedRectangle(48f.dp) },
+                            effects = {
+                                colorControls(
+                                    brightness = if (isLightTheme) 0.2f else 0f,
+                                    saturation = 1.5f,
+                                )
+                                blur((if (isLightTheme) 16f else 8f).dp.toPx())
+                                lens(24f.dp.toPx(), 48f.dp.toPx(), depthEffect = true)
+                            },
+                            highlight = { Highlight.Plain },
+                            onDrawSurface = { drawRect(containerColor) },
                         )
-                    }
-                    if (text != null) {
-                        Column(
-                            Modifier
-                                .heightIn(max = textMaxHeight)
-                                .verticalScroll(rememberScrollState())
-                                .padding(24.dp, 12.dp, 24.dp, 12.dp),
-                        ) {
-                            // 面板内玻璃子组件（滑块等）折射对话框表面纯色，
-                            // 而非主窗口内容（课表网格线等）
-                            CompositionLocalProvider(LocalDialogBackdrop provides dialogSurface) {
-                                text()
-                            }
+                        .fillMaxWidth()
+                ) {
+                    Column {
+                        Text(
+                            title,
+                            Modifier.padding(28.dp, 24.dp, 28.dp, 12.dp),
+                            fontSize = 24.sp,
+                            lineHeight = 30.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = contentColor,
+                        )
+                        if (textString != null) {
+                            Text(
+                                textString,
+                                Modifier.padding(24.dp, 12.dp, 24.dp, 12.dp),
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp,
+                                color = contentColor.copy(0.68f),
+                            )
                         }
-                    }
-                    Row(
-                        Modifier
-                            .padding(24.dp, 12.dp, 24.dp, 24.dp)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(if (neutralText != null) 8.dp else 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val hasNeutral = neutralText != null
-                        val hasDismiss = dismissText != null
-                        val hasConfirm = confirmText != null
-                        if (!hasNeutral && !hasDismiss && !hasConfirm) {
-                            GlassDialogButton("好的", containerColor.copy(0.2f), contentColor, Modifier.weight(1f)) {
-                                onDismissRequest()
-                            }
-                        }
-                        if (hasNeutral) {
-                            GlassDialogButton(
-                                neutralText!!,
-                                // 玻璃胶囊底在浅色面板上近白不可见：用中性色淡底保证胶囊可读
-                                (neutralColor ?: contentColor).copy(alpha = 0.12f),
-                                neutralColor ?: contentColor,
-                                Modifier.weight(1f),
+                        if (text != null) {
+                            Column(
+                                Modifier
+                                    .heightIn(max = textMaxHeight)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(24.dp, 12.dp, 24.dp, 12.dp),
                             ) {
-                                onNeutral()
+                                // 面板内玻璃子组件（滑块等）折射对话框表面纯色，
+                                // 而非主窗口内容（课表网格线等）
+                                CompositionLocalProvider(LocalDialogBackdrop provides dialogSurface) {
+                                    text()
+                                }
                             }
                         }
-                        if (hasDismiss) {
-                            GlassDialogButton(dismissText!!, containerColor.copy(0.2f), contentColor, Modifier.weight(1f)) {
-                                onDismiss()
+                        Row(
+                            Modifier
+                                .padding(24.dp, 12.dp, 24.dp, 24.dp)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(if (neutralText != null) 8.dp else 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val hasNeutral = neutralText != null
+                            val hasDismiss = dismissText != null
+                            val hasConfirm = confirmText != null
+                            if (!hasNeutral && !hasDismiss && !hasConfirm) {
+                                GlassDialogButton("好的", containerColor.copy(0.2f), contentColor, Modifier.weight(1f)) {
+                                    onDismissRequest()
+                                }
                             }
-                        }
-                        if (hasConfirm) {
-                            GlassDialogButton(confirmText!!, accentColor, Color.White, Modifier.weight(1f)) {
-                                onConfirm()
+                            if (hasNeutral) {
+                                GlassDialogButton(
+                                    neutralText!!,
+                                    // 玻璃胶囊底在浅色面板上近白不可见：用中性色淡底保证胶囊可读
+                                    (neutralColor ?: contentColor).copy(alpha = 0.12f),
+                                    neutralColor ?: contentColor,
+                                    Modifier.weight(1f),
+                                ) {
+                                    onNeutral()
+                                }
+                            }
+                            if (hasDismiss) {
+                                GlassDialogButton(dismissText!!, containerColor.copy(0.2f), contentColor, Modifier.weight(1f)) {
+                                    onDismiss()
+                                }
+                            }
+                            if (hasConfirm) {
+                                GlassDialogButton(confirmText!!, accentColor, Color.White, Modifier.weight(1f)) {
+                                    onConfirm()
+                                }
                             }
                         }
                     }

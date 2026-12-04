@@ -38,12 +38,12 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # compileSdk 37 对应的组件，与开发机装的一致（平台目录名就是 android-37.0）。
+      # compileSdk 37.2 对应的组件（Miuix 0.9.5-rc03 要求）。
       # 许可由该 action 接受，AGP 若要别的 build-tools 版本会自行补下载。
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools"
+          packages: "platforms;android-37.2 build-tools;37.0.0 platform-tools"
           log-accepted-android-sdk-licenses: false
 
       - name: Set up Gradle

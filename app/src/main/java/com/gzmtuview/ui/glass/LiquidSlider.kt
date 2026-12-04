@@ -4,6 +4,18 @@
  * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
  * 触感与布局适配等）。完整许可见 third_party/AndroidLiquidGlass-LICENSE.txt。
  */
+/*
+ * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
+ * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
+ * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
+ * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
+ */
+/*
+ * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
+ * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
+ * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
+ * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
+ */
 package com.gzmtuview.ui.glass
 
 import androidx.compose.foundation.background
@@ -25,12 +37,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -40,6 +57,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import androidx.compose.ui.platform.LocalDensity
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -52,7 +70,7 @@ import kotlinx.coroutines.flow.collectLatest
 
 /**
  * 官方 LiquidSlider 一比一移植
- * （源：上游仓库 v2.0.1 的 app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidSlider.kt）。
+ * （源：UI/AndroidLiquidGlass-2.0.1/app/src/commonMain/.../components/LiquidSlider.kt）。
  *
  * 6dp 胶囊轨道（layerBackdrop 自捕获）+ 40×24dp 玻璃滑块：
  * blur/lens(chromaticAberration) + Highlight.Ambient 收缩 + Shadow + InnerShadow + 速度果冻变形；
@@ -62,6 +80,8 @@ import kotlinx.coroutines.flow.collectLatest
  * @param value          当前值（每帧读取驱动滑块位置）
  * @param valueRange     取值区间
  * @param backdrop       滑块折射的背景；对话框内传 [LocalAppBackdrop].current
+ * @param backdropBlur   把折射源预渲染成与所在对话框面板同档的模糊画面；
+ *                       模糊只发生在滑块采样的背景上，滑块自身的玻璃边缘/高光仍清晰
  */
 @Composable
 fun LiquidSlider(
@@ -70,9 +90,32 @@ fun LiquidSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     visibilityThreshold: Float,
     backdrop: Backdrop,
+    backdropBlur: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val isLightTheme = !isSystemInDarkTheme()
+    val density = LocalDensity.current
+    val blurPx = with(density) { backdropBlur.toPx() }
+    // 对话框已把背景模糊掉；滑块直接采样原图会清晰穿帮。先把父背板录进一层
+    // 带 BlurEffect 的 GraphicsLayer，再让滑块采样这层模糊画面——滑块自己的
+    // 模糊/透镜/高光链路保持原样，不会被一起糊掉。
+    val blurLayer = rememberGraphicsLayer()
+    val blurEffect = remember(blurPx) {
+        if (blurPx > 0f) BlurEffect(blurPx, blurPx) else null
+    }
+    val blurOnDraw: DrawScope.(DrawScope.() -> Unit) -> Unit = remember(blurEffect, blurLayer) {
+        { drawBackdrop ->
+            val effect = blurEffect
+            if (effect == null) {
+                drawBackdrop()
+            } else {
+                blurLayer.renderEffect = effect
+                blurLayer.record { drawBackdrop() }
+                drawLayer(blurLayer)
+            }
+        }
+    }
+    val sampledBackdrop = rememberBackdrop(backdrop, blurOnDraw)
     val accentColor = Color(0xFF3A8DCC)
     val trackColor =
         if (isLightTheme) Color(0xFF787878).copy(0.2f)
@@ -169,7 +212,7 @@ fun LiquidSlider(
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(
-                        backdrop,
+                        sampledBackdrop,
                         rememberBackdrop(trackBackdrop) { drawBackdrop ->
                             val progress = dampedDragAnimation.pressProgress
                             val scaleX = lerp(2f / 3f, 1f, progress)

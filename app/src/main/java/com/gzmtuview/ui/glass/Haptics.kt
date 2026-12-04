@@ -34,7 +34,7 @@ object Haptics {
         }
     }
 
-    /** 玻璃按钮按动、底部标签页切换、周次步进器切周。 */
+    /** 玻璃按钮按动、底部标签页切换。 */
     fun tap() = fire(VibrationEffect.EFFECT_CLICK, 24L)
 
     /** 开关翻转、周次滑块跨一档。 */

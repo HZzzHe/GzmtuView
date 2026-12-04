@@ -290,7 +290,7 @@ suspend fun ensureCourseColorIndex(
     }.getOrNull()
 }
 
-/** 颜色索引 → （卡片底, 顶部胶囊条, 卡内文字）三色。按 HSL 取色公式 v1.0。 */fun courseColorsForIndex(index: Int, isDark: Boolean): Triple<Color, Color, Color> {
+/** 颜色索引 → （卡片底, 强调色, 卡内文字）三色。按 HSL 取色公式 v1.0。 */fun courseColorsForIndex(index: Int, isDark: Boolean): Triple<Color, Color, Color> {
     val spec = kCoursePalette[((index % kCoursePalette.size) + kCoursePalette.size) % kCoursePalette.size]
     val h = spec.hue
     val background: Color

@@ -1,18 +1,20 @@
 package com.gzmtuview.ui.login
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,8 +50,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,23 +59,31 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.gzmtuview.R
 import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.net.ZFException
+import com.gzmtuview.ui.glass.CardGlassPipeline
+import com.gzmtuview.ui.glass.DynamicGradientBackground
 import com.gzmtuview.ui.glass.GlassActionButton
+import com.gzmtuview.ui.glass.rememberCardBlurColors
 import com.gzmtuview.ui.settings.GroupDivider
 import com.gzmtuview.ui.settings.SectionLabel
-import com.gzmtuview.ui.settings.SettingsGroup
+import com.gzmtuview.ui.settings.settingsCardBase
 import com.gzmtuview.ui.settings.settingsPageBase
 import kotlinx.coroutines.launch
-
-/** 横幅母版 `UI/icon/登录页横幅*.svg` 的 viewBox 1240.36×547.25 宽高比。 */
-private const val BANNER_RATIO = 1240.36f / 547.25f
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /**
  * 登录页：沿用 App 内「灰底 + 白卡 + 灰色小节标题 + 发丝分隔线」排版，
  * 输入行按体测页的「左标签 · 右输入」内联式（无浮起描边框），主按钮用玻璃 CTA。
  * 宽屏（平板/横屏）限宽 440dp 居中，避免输入行被拉成一条横贯全屏的长线。
+ * 上半部空铅区放品牌字标（ASCII 字符场拼成的 GZMTU + VIEW 镂空长条），与账号卡同左缘；
+ * 学号输入行中心对齐屏幕纵向中心，label/密码行/按钮由该锚点向下排布；
+ * 小屏或键盘顶起时整体可滚动（adjustResize）。
  */
 @Composable
 fun LoginScreen(
@@ -126,90 +135,133 @@ fun LoginScreen(
     }
 
     val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(settingsPageBase())
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState()),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
+    val dark = isSystemInDarkTheme()
+    val surfaceBase = settingsPageBase()
+    val glass = isRuntimeShaderSupported()
+    // 动态流光背景单独录制进采样层：输入卡只对它做磨砂，避免卡片自采样递归
+    val bgBackdrop = rememberLayerBackdrop()
+    val cardShape = remember { RoundedCornerShape(24.dp) }
+    val cardColors = rememberCardBlurColors()
+    val cardPipeline = remember(cardShape, cardColors) { CardGlassPipeline(cardShape, cardColors) }
+
+    Box(Modifier.fillMaxSize()) {
+        DynamicGradientBackground(
+            isDark = dark,
+            surface = surfaceBase,
+            modifier = Modifier.fillMaxSize().layerBackdrop(bgBackdrop),
+        )
+        BoxWithConstraints(
             Modifier
-                .widthIn(max = 440.dp)
-                .padding(horizontal = 28.dp, vertical = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .fillMaxSize()
+                .systemBarsPadding()
+                // 边到边窗口下 adjustResize 不收缩窗口，需显式让出输入法高度：
+                // 键盘弹起时 maxHeight 收缩，表单在可见区内重新居中，两行输入框保持完整可见。
+                .imePadding(),
         ) {
-            // 品牌横幅：nodpi 位图，浅/深两版靠 drawable-night 限定符跟随系统主题自动切换。
-            // 独立位图，不能引用 R.mipmap.ic_launcher——
-            // API 26+ 解析为 adaptive-icon XML，painterResource 不支持
-            Image(
-                painter = painterResource(R.drawable.login_banner),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier
-                    .widthIn(max = 130.dp)
-                    .aspectRatio(BANNER_RATIO),
-            )
-            Spacer(Modifier.height(40.dp))
+            // 学号行中心落在屏幕纵向中心略偏下（label 块 + 学号行半高按经验预留 62dp）。
+            val lead = (maxHeight / 2 - 62.dp).coerceAtLeast(24.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // 字标占住原先的空铅区，表单纵向位置保持不变；字标在空铅区内垂直居中
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 440.dp)
+                        .height(lead)
+                        .padding(horizontal = 28.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BrandLockup()
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 440.dp)
+                        .padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    SectionLabel("教务系统账号")
+                    // 考试页同款磨砂卡：卡面透明，对「只有动态背景」的采样层做 textureBlur
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (glass) {
+                                    Modifier.drawBackdrop(backdrop = bgBackdrop, pipeline = cardPipeline)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        cornerRadius = 24.dp,
+                        insideMargin = PaddingValues(0.dp),
+                        colors = CardDefaults.defaultColors(
+                            color = if (glass) Color.Transparent else settingsCardBase(),
+                            contentColor = scheme.onSurface,
+                        ),
+                    ) {
+                        AccountField(
+                            label = "学号",
+                            icon = Icons.Outlined.Person,
+                            value = username,
+                            error = usernameError,
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Next,
+                            onValue = {
+                                username = it
+                                usernameError = null
+                            },
+                        )
+                        GroupDivider()
+                        AccountField(
+                            label = "密码",
+                            icon = Icons.Outlined.Lock,
+                            value = password,
+                            error = passwordError,
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done,
+                            obscured = obscure,
+                            onToggleObscure = { obscure = !obscure },
+                            onSubmit = { doLogin() },
+                            onValue = {
+                                password = it
+                                passwordError = null
+                            },
+                        )
+                    }
 
-            SectionLabel("教务系统账号")
-            SettingsGroup {
-                AccountField(
-                    label = "学号",
-                    icon = Icons.Outlined.Person,
-                    value = username,
-                    error = usernameError,
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next,
-                    onValue = {
-                        username = it
-                        usernameError = null
-                    },
-                )
-                GroupDivider()
-                AccountField(
-                    label = "密码",
-                    icon = Icons.Outlined.Lock,
-                    value = password,
-                    error = passwordError,
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                    obscured = obscure,
-                    onToggleObscure = { obscure = !obscure },
-                    onSubmit = { doLogin() },
-                    onValue = {
-                        password = it
-                        passwordError = null
-                    },
-                )
+                    error?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            it,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = scheme.error,
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(26.dp))
+                    GlassActionButton(
+                        label = if (loading) "登录中…" else "登 录",
+                        icon = if (loading) null else Icons.AutoMirrored.Outlined.Login,
+                        enabled = !loading,
+                        loading = loading,
+                        onClick = { doLogin() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        "账号密码仅加密保存在本机系统安全存储中，\n仅用于登录教务系统查询本人课表。",
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(40.dp))
+                }
             }
-
-            error?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    it,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    color = scheme.error,
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
-                )
-            }
-            Spacer(Modifier.height(26.dp))
-            GlassActionButton(
-                label = if (loading) "登录中…" else "登 录",
-                icon = if (loading) null else Icons.AutoMirrored.Outlined.Login,
-                enabled = !loading,
-                loading = loading,
-                onClick = { doLogin() },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(24.dp))
-            Text(
-                "账号密码仅加密保存在本机系统安全存储中，\n仅用于登录教务系统查询本人课表。",
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
         }
     }
 }

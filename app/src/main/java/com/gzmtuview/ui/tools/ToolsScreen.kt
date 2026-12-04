@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -23,12 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.gzmtuview.ui.PredictiveSlideOver
 import com.gzmtuview.ui.ScreenScaffold
+import com.gzmtuview.ui.glass.GlassIconButton
 import com.gzmtuview.ui.glass.GlassTopBar
 import com.gzmtuview.ui.settings.GroupDivider
 import com.gzmtuview.ui.settings.SectionLabel
 import com.gzmtuview.ui.settings.SettingsGroup
-import com.gzmtuview.ui.settings.SettingsRow
+import com.gzmtuview.ui.settings.settingsCardBase
 import com.gzmtuview.ui.settings.settingsPageBaseResolved
+import com.gzmtuview.ui.settings.SettingsRow
 import com.gzmtuview.ui.tools.physical.PhysicalTestScreen
 import com.gzmtuview.ui.tools.electric.ElectricFeeScreen
 import com.gzmtuview.ui.wallpaper.Wallpaper
@@ -40,7 +42,7 @@ import com.gzmtuview.ui.wallpaper.Wallpaper
 @Composable
 fun ToolsScreen(
     onLogout: () -> Unit,
-    onNavigate: (Int) -> Unit = {},
+    onBack: () -> Unit = {},
 ) {
     var sub by remember { mutableStateOf<String?>(null) }
 
@@ -51,27 +53,29 @@ fun ToolsScreen(
         parent = {
             ScreenScaffold {
                 val scheme = MaterialTheme.colorScheme
+                // 设置族配色：浅色灰底 + 近白卡片（对齐 Nexio），深色让位壁纸
                 val pageBase = settingsPageBaseResolved()
+                val ink = Wallpaper.adaptiveInk(scheme.onSurface)
                 Column(Modifier.fillMaxSize().background(pageBase)) {
                     // 页内常驻顶栏（随页面参与切页/push 动画），融入页面基色
-                    GlassTopBar(title = "工具箱", backgroundColor = pageBase)
+                    GlassTopBar(
+                        title = "工具箱",
+                        backgroundColor = pageBase,
+                        contentColor = ink,
+                        // 工具箱已从底栏移除，作为二级页进入：给一个显式返回口
+                        leading = {
+                            GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
+                        },
+                    )
                     Column(
                         Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 100.dp),
                     ) {
-                        SectionLabel("工具")
-                        SettingsGroup {
-                            // 搜索入口：与课表菜单同一个全学期搜索页（dest = 4）
-                            SettingsRow(
-                                title = "搜索",
-                                subtitle = "查课程、教室、考试与成绩",
-                                leading = {
-                                    Icon(Icons.Outlined.Search, null, Modifier.size(22.dp),
-                                        tint = scheme.onSurfaceVariant)
-                                },
-                                onClick = { onNavigate(4) },
-                            )
-                            GroupDivider()
+                        SectionLabel(
+                            "工具",
+                            color = Wallpaper.adaptiveInk(scheme.onSurface, variant = true),
+                        )
+                        SettingsGroup(cardColor = settingsCardBase()) {
                             SettingsRow(
                                 title = "体测成绩计算",
                                 subtitle = "看看哪里还可以更强",

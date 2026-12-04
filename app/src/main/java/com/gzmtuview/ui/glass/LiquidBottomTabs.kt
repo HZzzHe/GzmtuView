@@ -4,6 +4,18 @@
  * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
  * 触感与布局适配等）。完整许可见 third_party/AndroidLiquidGlass-LICENSE.txt。
  */
+/*
+ * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
+ * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
+ * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
+ * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
+ */
+/*
+ * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
+ * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
+ * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
+ * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
+ */
 package com.gzmtuview.ui.glass
 
 import androidx.compose.animation.core.Animatable
@@ -65,7 +77,7 @@ private val sharedTabOffsetAnimation = Animatable(0f)
 
 /**
  * 液态玻璃底部标签栏——完整照搬 Backdrop Catalog 官方 demo
- * (上游仓库 v2.0.1 的 catalog/components/LiquidBottomTabs.kt)，
+ * (AndroidLiquidGlass-2.0.1 app/src/commonMain/.../LiquidBottomTabs.kt)，
  * 含官方配色与全部动效。仅三处本地化：
  * - [animationInitialIndex]：本 app 底栏随页面切换而重建，用它记录上一次选中位，
  *   重建后滑块从旧位置 spring 到新位置（否则点击 tab 无切换动画）

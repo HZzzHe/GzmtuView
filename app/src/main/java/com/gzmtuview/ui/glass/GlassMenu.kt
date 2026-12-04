@@ -1,5 +1,6 @@
 package com.gzmtuview.ui.glass
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -64,11 +65,14 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.gzmtuview.data.model.Semester
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -310,6 +314,8 @@ internal fun AnchoredGlassMenu(
     anchorContent: (@Composable () -> Unit)? = null,
     pinAnchorContent: Boolean = false,
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    /** 试用：与 GlassDialog 同款背景（色彩增强 + 轻模糊 + 深透镜 + 固定面底），默认沿用相册白雾配方 */
+    dialogMaterial: Boolean = false,
     shrink: () -> Float = { 1f },
     contentModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
@@ -377,9 +383,12 @@ internal fun AnchoredGlassMenu(
     }
     // 关闭且不在动画中：整层浮层不参与布局（shown 在收起动画走完后才置 false）
     if (!shown && !open) return
+    // 系统返回先收菜单卡（含二级栏），不再穿透到页面导致退出应用/切 tab
+    BackHandler { onDismiss() }
 
     val density = LocalDensity.current
     val surfaceSolid = MaterialTheme.colorScheme.surface
+    val isLightTheme = !isSystemInDarkTheme()
     // 屏幕圆角：收缩态取触发体自身圆角（圆按钮 = 半径；文字框 = 胶囊短边一半），
     // 随尺寸增长先保持圆、再收拢到 20dp——相册的容器也是「圆 → 圆角方 → 菜单」
     // 逐段变形，而不是一开始就是方角。
@@ -440,17 +449,32 @@ internal fun AnchoredGlassMenu(
                             backdrop = LocalAppBackdrop.current,
                             shape = { RoundedCornerShape(cardRadius()) },
                             effects = {
-                                // 不用亮度映射：菜单背后是复杂课表内容，会斑驳
-                                verticalTint(
-                                    tint = surfaceSolid,
-                                    intensity = 0.45f,
-                                    heightPx = 300 * density.density,
-                                )
-                                vibrancy()
-                                // 相册菜单是「白雾 + 模糊」：大半径模糊把课表压成柔和色块，
-                                // 只留极轻的透镜；靠模糊而不是靠高不透明度遮内容
-                                blur(22f.dp.toPx())
-                                lens(3f.dp.toPx(), 4f.dp.toPx())
+                                if (dialogMaterial) {
+                                    // 与 GlassDialog 同款：提亮 + 加饱和，模糊更轻，透镜更深
+                                    colorControls(
+                                        brightness = if (isLightTheme) 0.2f else 0f,
+                                        saturation = 1.5f,
+                                    )
+                                    blur((if (isLightTheme) 16f else 8f).dp.toPx())
+                                    lens(24f.dp.toPx(), 48f.dp.toPx(), depthEffect = true)
+                                } else {
+                                    // 不用亮度映射：菜单背后是复杂课表内容，会斑驳
+                                    verticalTint(
+                                        tint = surfaceSolid,
+                                        intensity = 0.45f,
+                                        heightPx = 300 * density.density,
+                                    )
+                                    vibrancy()
+                                    // 相册菜单是「白雾 + 模糊」：大半径模糊把课表压成柔和色块，
+                                    // 只留极轻的透镜；靠模糊而不是靠高不透明度遮内容
+                                    blur(22f.dp.toPx())
+                                    lens(3f.dp.toPx(), 4f.dp.toPx())
+                                }
+                            },
+                            highlight = if (dialogMaterial) {
+                                { Highlight.Plain }
+                            } else {
+                                { Highlight.Default }
                             },
                             // 阴影随卡片长出来 / 收回去。收尾不能为 0：真实 GlassIconButton
                             // 用库默认 Shadow（radius 24dp / offset 4dp），卡片缩到 36dp 时
@@ -464,7 +488,16 @@ internal fun AnchoredGlassMenu(
                                 )
                             },
                             // 面底色恒定：卡片自己缩成圆，收尾与真实按钮同尺寸同形状
-                            onDrawSurface = { drawRect(surfaceSolid.copy(alpha = GlassMenuCardFill)) },
+                            onDrawSurface = {
+                                if (dialogMaterial) {
+                                    drawRect(
+                                        if (isLightTheme) Color(0xFFFAFAFA).copy(0.6f)
+                                        else Color(0xFF121212).copy(0.4f)
+                                    )
+                                } else {
+                                    drawRect(surfaceSolid.copy(alpha = GlassMenuCardFill))
+                                }
+                            },
                         )
                         // 布局尺寸真实动画（触发体尺寸 → 整卡），内容在内部等比缩放贴左上角。
                         // 玻璃节点不能被外层缩放，否则背板采样错位；相册也是「容器先圆后展开」。

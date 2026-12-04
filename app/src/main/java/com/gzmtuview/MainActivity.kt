@@ -10,7 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.gzmtuview.ui.AppRoot
-import com.gzmtuview.ui.theme.GmuViewTheme
+import com.gzmtuview.ui.theme.GmuViewAppTheme
 
 /** GMU View 原生版主入口。 */
 class MainActivity : ComponentActivity() {
@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            GmuViewTheme {
+            GmuViewAppTheme {
                 AppRoot()
             }
         }

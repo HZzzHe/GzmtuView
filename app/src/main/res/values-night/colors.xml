@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 小部件文字/竖线色（深色） -->
-    <color name="widget_text_title">#E0E2E9</color>
-    <color name="widget_text_body">#E0E2E9</color>
-    <color name="widget_text_secondary">#C3C6CF</color>
+    <color name="widget_text_title">#E2E2E2</color>
+    <color name="widget_text_body">#E2E2E2</color>
+    <color name="widget_text_secondary">#C6C6C6</color>
 
     <!-- 小部件课程竖线深色系：课表 30 色「条」色（深色模式 HSL 公式），与课表页同色 -->
     <color name="widget_bar_00">#CA7A72</color>

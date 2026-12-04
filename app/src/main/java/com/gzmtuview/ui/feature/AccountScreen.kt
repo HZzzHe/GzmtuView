@@ -1,21 +1,10 @@
 package com.gzmtuview.ui.feature
 
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,21 +17,28 @@ import androidx.compose.ui.unit.dp
 import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.net.ZFClient
 import com.gzmtuview.ui.ScreenScaffold
-import com.gzmtuview.ui.wallpaper.Wallpaper
 import com.gzmtuview.ui.glass.GlassDialog
-import com.gzmtuview.ui.glass.GlassIconButton
-import com.gzmtuview.ui.glass.GlassTopBar
-import com.gzmtuview.ui.settings.GroupDivider
-import com.gzmtuview.ui.settings.SettingsGroup
-import com.gzmtuview.ui.settings.SettingsRow
-import com.gzmtuview.ui.settings.settingsPageBaseResolved
+import com.gzmtuview.ui.settings.SettingsAccents
+import com.gzmtuview.ui.settings.SettingsEntryIcon
+import com.gzmtuview.ui.settings.SettingsMiuixRow
+import com.gzmtuview.ui.settings.SettingsCard
+import com.gzmtuview.ui.settings.SettingsPage
+import com.gzmtuview.ui.settings.copyToClipboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 账号二级页：账号信息、教务系统地址（可复制）、退出登录。
- * 简洁分组列表，与设置主页同一设计语言。
+ * 与设置主页同一 Miuix 设计语言（折叠顶栏 + 叠色图标分组卡）。
  */
 @Composable
 fun AccountScreen(
@@ -87,65 +83,51 @@ fun AccountScreen(
             )
         },
     ) {
-        val scheme = MaterialTheme.colorScheme
-        val pageBase = settingsPageBaseResolved()
-        Column(Modifier.fillMaxSize().background(pageBase)) {
-            GlassTopBar(
-                title = "账号",
-                backgroundColor = pageBase,
-                leading = {
-                    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
-                },
-            )
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
-            ) {
-                SettingsGroup {
-                    SettingsRow(
-                        title = if (username.isEmpty()) "未登录" else username,
-                        subtitle = "广州航海学院 · 正方教务账号",
-                        showChevron = false,
-                    )
-                    GroupDivider()
-                    SettingsRow(
-                        title = "教务系统地址",
-                        subtitle = baseUrl,
-                        showChevron = false,
-                        trailing = {
-                            Icon(
-                                Icons.Outlined.ContentCopy,
-                                null,
-                                Modifier.size(18.dp),
-                                tint = scheme.onSurfaceVariant,
-                            )
-                        },
-                        onClick = {
-                            runCatching {
-                                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                    as android.content.ClipboardManager
-                                cm.setPrimaryClip(
-                                    android.content.ClipData.newPlainText("教务系统地址", baseUrl),
-                                )
-                                Toast.makeText(ctx, "教务系统地址已复制", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                    )
-                }
-
-                Spacer(Modifier.height(28.dp))
-                SettingsGroup {
-                    SettingsRow(
-                        title = "退出登录",
-                        titleColor = scheme.error,
-                        showChevron = false,
-                        onClick = { showLogoutConfirm = true },
-                    )
-                }
+        SettingsPage(title = "账号", onBack = onBack) {
+            Spacer(Modifier.height(8.dp))
+            SettingsCard {
+                SettingsMiuixRow(
+                    title = if (username.isEmpty()) "未登录" else username,
+                    summary = "广州航海学院 · 正方教务账号",
+                    icon = MiuixIcons.Symbol.ContactsCircle.toImageVector(),
+                    accent = SettingsAccents.Blue,
+                    showChevron = false,
+                )
+                BasicComponent(
+                    title = "教务系统地址",
+                    summary = baseUrl,
+                    startAction = {
+                        SettingsEntryIcon(
+                            MiuixIcons.Symbol.Link.toImageVector(),
+                            SettingsAccents.Blue,
+                        )
+                    },
+                    endActions = {
+                        Icon(
+                            MiuixIcons.Symbol.Copy.toImageVector(),
+                            "复制",
+                            Modifier.size(17.dp),
+                            tint = MiuixTheme.colorScheme.onBackgroundVariant,
+                        )
+                    },
+                    onClick = {
+                        ctx.copyToClipboard("教务系统地址", baseUrl)
+                        Toast.makeText(ctx, "教务系统地址已复制", Toast.LENGTH_SHORT).show()
+                    },
+                )
             }
+
+            Spacer(Modifier.height(16.dp))
+            SettingsCard {
+                BasicComponent(
+                    title = "退出登录",
+                    titleColor = BasicComponentDefaults.titleColor(
+                        color = MiuixTheme.colorScheme.error,
+                    ),
+                    onClick = { showLogoutConfirm = true },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

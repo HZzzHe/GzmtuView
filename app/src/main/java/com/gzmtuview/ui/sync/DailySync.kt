@@ -46,6 +46,13 @@ enum class SyncPhase { Idle, Syncing, NeedLogin, Failed }
 object DailySync {
     val phase = mutableStateOf(SyncPhase.Idle)
 
+    /**
+     * 一次性提示令牌：会话失效/同步失败时置为对应阶段，课表页消费后清空。
+     * 不用 [phase] 直接驱动弹框——切页会重建课表页组合，读 phase 的 effect
+     * 每次回来都会重放，用户会反复被同一个失败弹窗拦住。
+     */
+    val prompt = mutableStateOf<SyncPhase?>(null)
+
     /** 本次同步发生变化的数据种类；非空即提示一次，由课表页消费后清空 */
     val changed = mutableStateOf<List<String>>(emptyList())
 
@@ -124,6 +131,7 @@ object DailySync {
         job = null
         started = false
         phase.value = SyncPhase.Idle
+        prompt.value = null
         changed.value = emptyList()
     }
 
@@ -328,10 +336,11 @@ object DailySync {
         }
     }
 
-    /** 失败分类：会话类错误 → 芯片「重新登录」，其余一律 → 「同步失败」（芯片点开看说明） */
+    /** 失败分类：会话类错误 → 弹「需要重新登录」，其余一律 → 弹「同步失败」说明 */
     private fun fail(e: Throwable) {
         val auth = e is ZFException && (e.authFailed || e.sessionExpired)
         phase.value = if (auth) SyncPhase.NeedLogin else SyncPhase.Failed
+        prompt.value = phase.value
         // 一点缓存都没有（新装/清空后首次）时，全屏错误态比角落芯片更早被看到
         if (SchedulePageCache.coursesState.value.isEmpty()) {
             SchedulePageCache.loadingState.value = false

@@ -53,8 +53,7 @@ import kotlinx.coroutines.flow.collectLatest
 
 /**
  * 官方 LiquidToggle 一比一移植
- * （源：上游仓库 v2.0.1 的
- * app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidToggle.kt）。
+ * （源：UI/AndroidLiquidGlass-2.0.1/app/src/commonMain/.../components/LiquidToggle.kt）。
  *
  * 轨道 56×24dp 胶囊（官方 64×28 × 0.875，用户校准缩小），滑块 35×21dp 玻璃胶囊：
  * blur(8dp) + lens(5,10, chromaticAberration) + Highlight.Ambient 收缩 +

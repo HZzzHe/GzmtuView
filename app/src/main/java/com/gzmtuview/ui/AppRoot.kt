@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
  *
  * 当天首次打开不再拿全屏加载页拦人：本机有课表缓存就直接进课表看旧数据，
  * 「课表 + 周次日期 + 考试 + 成绩」的一次合并同步由 [DailySync] 在应用级作用域里跑，
- * 进度落在课表页底栏槽的那颗芯片上（见 ScheduleScreen 的 SyncChip）。
+ * 进度落在底栏尾部槽的同步圆钮上（见 AppShell 的 BarTrailing）。
  * 只有「本机一点数据都没有」（新装/清空数据）才需要联网确认会话，此时才显示启动加载页。
  */
 @Composable
@@ -92,14 +92,14 @@ fun AppRoot() {
             DailySync.start(app)
             // 每次启动查一次新版本（进程内一次）；有更新时才弹更新对话框
             UpdateCenter.autoCheck(ctx)
-            val f = CrashGuard.lastCrashFile(app)
-            if (f.exists()) {
-                lastCrash = runCatching { f.readText() }.getOrNull()
-            }
             // 开屏广告只在进入主界面的首次启动弹：Activity 重建、登出再登录都不重复
             if (!SplashAdGate.shown) {
                 SplashAdGate.shown = true
                 splashAdVisible = app.store.loadSplashAd()
+            }
+            val f = CrashGuard.lastCrashFile(app)
+            if (f.exists()) {
+                lastCrash = runCatching { f.readText() }.getOrNull()
             }
         }
     }

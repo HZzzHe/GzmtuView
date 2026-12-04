@@ -77,7 +77,7 @@ fun GlassActionButton(
         )
     }
     // 折射底色在组件体内取值（不放调用方默认参数）：主题切换时即时更新，不残留旧主题色
-    val backdropColor = if (isSystemInDarkTheme()) scheme.surface else Color(0xFFEFF0F4)
+    val backdropColor = if (isSystemInDarkTheme()) scheme.surface else Color(0xFFF0F0F0)
     val canvasBackdrop = rememberCanvasBackdrop { drawRect(backdropColor) }
     val labelColor = if (enabled) Color.White else scheme.onSurface.copy(alpha = 0.38f)
 

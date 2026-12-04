@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -77,18 +79,19 @@ import com.gzmtuview.data.model.shortDate
 import com.gzmtuview.data.model.validateRange
 import com.gzmtuview.data.net.WeatherService
 import com.gzmtuview.ui.ScreenScaffold
-import com.gzmtuview.ui.glass.FrostScrollPage
 import com.gzmtuview.ui.glass.GlassActionButton
 import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.glass.GlassIconButton
+import com.gzmtuview.ui.glass.GlassTopBar
 import com.gzmtuview.ui.glass.LiquidGlassSwitch
 import com.gzmtuview.ui.glass.TintedGlassButton
 import com.gzmtuview.ui.settings.GroupDivider
 import com.gzmtuview.ui.settings.SectionLabel
 import com.gzmtuview.ui.settings.SettingsGroup
-import com.gzmtuview.ui.settings.SettingsRow
 import com.gzmtuview.ui.settings.settingsCardBase
-import com.gzmtuview.ui.settings.settingsPageBase
+import com.gzmtuview.ui.settings.settingsPageBaseResolved
+import com.gzmtuview.ui.settings.SettingsRow
+import com.gzmtuview.ui.wallpaper.Wallpaper
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.TextStyle as WdTextStyle
@@ -178,7 +181,6 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
     }
 
     val model = kModels[pickModelKey(isMale, isTopFloor)]!!
-    val pageBase = settingsPageBase()
 
     ScreenScaffold(
         hideBottomBar = true,
@@ -197,16 +199,26 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
             )
         },
     ) {
-        FrostScrollPage(
-            title = "电费估算",
-            pageBase = pageBase,
-            leading = {
-                GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
-            },
-        ) {
+        val scheme = MaterialTheme.colorScheme
+        val pageBase = settingsPageBaseResolved()
+        val ink = Wallpaper.adaptiveInk(scheme.onSurface)
+        val labelColor = Wallpaper.adaptiveInk(scheme.onSurface, variant = true)
+        Column(Modifier.fillMaxSize().background(pageBase)) {
+            GlassTopBar(
+                title = "电费估算",
+                backgroundColor = pageBase,
+                contentColor = ink,
+                leading = {
+                    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
+                },
+            )
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 100.dp),
+            ) {
             // ---- 估算区间 ----
-            SectionLabel("估算区间")
-            SettingsGroup {
+            SectionLabel("估算区间", color = labelColor)
+            SettingsGroup(cardColor = settingsCardBase()) {
                 SettingsRow(
                     title = "${rangeStart.cn()} ~ ${rangeEnd.cn()}",
                     subtitle = "${rangeEnd.toEpochDay() - rangeStart.toEpochDay() + 1} 天 · " +
@@ -223,8 +235,8 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(20.dp))
 
             // ---- 宿舍模型 ----
-            SectionLabel("宿舍模型")
-            SettingsGroup {
+            SectionLabel("宿舍模型", color = labelColor)
+            SettingsGroup(cardColor = settingsCardBase()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     FieldCaption("宿舍类别")
                     Spacer(Modifier.height(9.dp))
@@ -233,6 +245,7 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                             label = "男生宿舍",
                             selected = isMale,
                             tint = Blue,
+                            backdropColor = settingsCardBase(),
                             modifier = Modifier.weight(1f),
                             onClick = { isMale = true },
                         )
@@ -240,6 +253,7 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                             label = "女生宿舍",
                             selected = !isMale,
                             tint = Pink,
+                            backdropColor = settingsCardBase(),
                             modifier = Modifier.weight(1f),
                             onClick = { isMale = false },
                         )
@@ -276,6 +290,7 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                                 selected = style == k,
                                 // 能耗梯度：省电=绿 / 标准=琥珀 / 高耗=红橙
                                 tint = kHabitTints[k] ?: Orange,
+                                backdropColor = settingsCardBase(),
                                 modifier = Modifier.weight(1f),
                                 onClick = { style = k },
                             )
@@ -322,7 +337,7 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
             // ---- 结果 ----
             result?.let {
                 Spacer(Modifier.height(26.dp))
-                SectionLabel("估算结果")
+                SectionLabel("估算结果", color = labelColor)
                 EstimateResultView(it, model.name, ctx)
             }
 
@@ -334,7 +349,6 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             Spacer(Modifier.height(14.dp))
-            val scheme = MaterialTheme.colorScheme
             Column(Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
                 NoteText("温度数据由 Open-Meteo 提供（CC-BY 4.0）", scheme)
                 NoteText(
@@ -353,6 +367,7 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                     bold = true,
                 )
                 NoteText("当前计算模型版本：v26.26.37", scheme)
+            }
             }
         }
     }
@@ -717,8 +732,12 @@ private fun DateChip(role: String, date: LocalDate?) {
 // ---- 说明文字 ----
 
 @Composable
-private fun NoteText(text: String, scheme: androidx.compose.material3.ColorScheme,
-                     color: Color = scheme.outline, bold: Boolean = false) {
+private fun NoteText(
+    text: String,
+    scheme: androidx.compose.material3.ColorScheme,
+    color: Color = Wallpaper.adaptiveInk(scheme.outline, variant = true),
+    bold: Boolean = false,
+) {
     Text(
         text,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,

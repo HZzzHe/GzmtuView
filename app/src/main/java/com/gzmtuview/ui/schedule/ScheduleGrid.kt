@@ -87,8 +87,6 @@ fun ScheduleGrid(
     currentWeekDates: List<LocalDate>? = null,
     showTeacherName: Boolean = true,
     showGridLines: Boolean = false,
-    /** 课程卡顶部的装饰胶囊条：false 只画文字与卡底，排版与文字位置不动 */
-    showCourseCapsule: Boolean = true,
     courseColorIndex: Map<String, Int>? = null,
     sectionCount: Int = 11,
     allowHorizontalScroll: Boolean = false,
@@ -306,10 +304,8 @@ fun ScheduleGrid(
                         compact = compact,
                         span = span,
                         background = colors.first,
-                        barColor = colors.second,
                         textColor = colors.third,
                         showTeacherName = showTeacherName,
-                        showCourseCapsule = showCourseCapsule,
                         moved = p.moved,
                         dimmed = dimmed,
                         onDetail = { onCourseDetail?.invoke(c, cardDate) },
@@ -320,7 +316,7 @@ fun ScheduleGrid(
     }
 }
 
-/** 课程卡片：按卡片宽/高分级显示文字与顶部胶囊条。 */
+/** 课程卡片：按卡片宽/高分级显示文字。 */
 @Composable
 private fun CourseCard(
     c: Course,
@@ -330,10 +326,8 @@ private fun CourseCard(
     compact: Boolean,
     span: Int,
     background: Color,
-    barColor: Color,
     textColor: Color,
     showTeacherName: Boolean,
-    showCourseCapsule: Boolean = true,
     moved: Boolean = false,
     dimmed: Boolean = false,
     onDetail: () -> Unit = {},
@@ -344,15 +338,12 @@ private fun CourseCard(
     // 捕获层(layerBackdrop)子树内的离屏 alpha 图层会被 HyperOS 3 RenderThread 丢弃，整卡不绘制
     val dim = if (dimmed) 0.4f else 1f
     val bgColor = background.copy(alpha = background.alpha * dim)
-    val barColorDim = barColor.copy(alpha = barColor.alpha * dim)
     val textColorDim = textColor.copy(alpha = textColor.alpha * dim)
     val subColor = textColorDim.copy(alpha = textColorDim.alpha * 0.72f)
     val nameFont = if (compact) 10.5.sp else 12.sp
     val subFont = if (compact) 9.sp else 10.sp
     val nameLine = if (compact) 12.6f else 14.4f
-    // 胶囊宽 = 卡宽 45%（限制 32~48dp）
     val cardW = dayWidth - 3f
-    val barW = (cardW * 0.45f).coerceIn(32f, 48f)
 
     Box(
         Modifier
@@ -372,10 +363,12 @@ private fun CourseCard(
         val mid = hDp >= 52f
         val showTeacher = showTeacherName && c.teacher.isNotEmpty() && mid
         val showWeek = !compact && c.isAlternate && roomy && !moved
-        val nameMaxLines = if (compact) (if (span == 1) 2 else 3) else (if (span == 1) 3 else 4)
+        // 高卡给教室两行；两节高的卡名称让出一行，三节以上仍留四行
+        val locationMaxLines = if (roomy) 2 else 1
+        val nameMaxLines = if (compact) (if (span == 1) 2 else 3) else if (span >= 3) 4 else 3
 
         // 文字组：撑满整卡后居中（等同 Flutter Positioned.fill+Column center），
-        // 避免文字贴顶与顶部胶囊重叠
+        // 文字块始终垂直居中
         Box(Modifier.fillMaxSize().padding(horizontal = if (compact) 2.dp else 4.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -401,7 +394,8 @@ private fun CourseCard(
                 if (c.location.isNotEmpty()) {
                     Text(
                         c.location,
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        maxLines = locationMaxLines,
                         overflow = TextOverflow.Ellipsis,
                         fontSize = subFont,
                         lineHeight = (if (compact) 10.8 else 12.0).sp,
@@ -436,19 +430,6 @@ private fun CourseCard(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp, vertical = 2.dp),
-            )
-        }
-        // 胶囊标记条（顶部居中，纯装饰）：「课表显示课程胶囊」关掉就不画，
-        // 文字组是 fillMaxSize 居中的，所以少这条线不会让文字挪位
-        if (showCourseCapsule) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = (if (roomy) 6f else if (mid) 2f else 1f).dp)
-                    .width(barW.dp)
-                    .height((if (roomy) 3f else 2f).dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(barColorDim)
             )
         }
     }

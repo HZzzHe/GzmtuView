@@ -4,6 +4,18 @@
  * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
  * 触感与布局适配等）。完整许可见 third_party/AndroidLiquidGlass-LICENSE.txt。
  */
+/*
+ * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
+ * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
+ * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
+ * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
+ */
+/*
+ * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
+ * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
+ * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
+ * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
+ */
 package com.gzmtuview.ui.glass
 
 import androidx.compose.animation.core.Animatable
@@ -23,7 +35,7 @@ import kotlin.math.abs
 
 /**
  * 官方 catalog utils/DampedDragAnimation 一比一移植
- * （源：上游仓库 v2.0.1 的 app/src/commonMain/kotlin/com/kyant/backdrop/catalog/utils/DampedDragAnimation.kt）。
+ * （源：UI/AndroidLiquidGlass-2.0.1/app/src/commonMain/.../utils/DampedDragAnimation.kt）。
  * 阻尼拖拽动画：值弹簧 + 按压进度 + 果冻 scaleX/scaleY + 速度跟踪。
  */
 class DampedDragAnimation(
