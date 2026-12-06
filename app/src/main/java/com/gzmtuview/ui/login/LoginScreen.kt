@@ -159,7 +159,10 @@ fun LoginScreen(
                 .imePadding(),
         ) {
             // 学号行中心落在屏幕纵向中心略偏下（label 块 + 学号行半高按经验预留 62dp）。
-            val lead = (maxHeight / 2 - 62.dp).coerceAtLeast(24.dp)
+            // 字标区保底 150dp（字标实测约 140dp 高）：IME 弹出动画期间 lead 会短暂
+            // 跌到内容高度以下，压缩会重建 VIEW 条的 ASCII 网格并重播入场动画
+            // （手机竖屏高度充足不触发，平板横屏键盘弹出时必现）。
+            val lead = (maxHeight / 2 - 62.dp).coerceAtLeast(150.dp)
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -167,10 +170,12 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // 字标占住原先的空铅区，表单纵向位置保持不变；字标在空铅区内垂直居中
+                // widthIn 必须在 fillMaxWidth 之前：反过来时 fillMaxWidth 先把 min 撑满，
+                // 440dp 上限失效，平板/横屏上字标与输入卡会被拉满整屏。
                 Box(
                     Modifier
-                        .fillMaxWidth()
                         .widthIn(max = 440.dp)
+                        .fillMaxWidth()
                         .height(lead)
                         .padding(horizontal = 28.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -179,8 +184,8 @@ fun LoginScreen(
                 }
                 Column(
                     Modifier
-                        .fillMaxWidth()
                         .widthIn(max = 440.dp)
+                        .fillMaxWidth()
                         .padding(horizontal = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

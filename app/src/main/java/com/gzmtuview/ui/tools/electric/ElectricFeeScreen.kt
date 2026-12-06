@@ -21,12 +21,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -79,18 +76,18 @@ import com.gzmtuview.data.model.shortDate
 import com.gzmtuview.data.model.validateRange
 import com.gzmtuview.data.net.WeatherService
 import com.gzmtuview.ui.ScreenScaffold
-import com.gzmtuview.ui.glass.GlassActionButton
 import com.gzmtuview.ui.glass.GlassDialog
-import com.gzmtuview.ui.glass.GlassIconButton
-import com.gzmtuview.ui.glass.GlassTopBar
 import com.gzmtuview.ui.glass.LiquidGlassSwitch
 import com.gzmtuview.ui.glass.TintedGlassButton
 import com.gzmtuview.ui.settings.GroupDivider
-import com.gzmtuview.ui.settings.SectionLabel
-import com.gzmtuview.ui.settings.SettingsGroup
+import com.gzmtuview.ui.settings.SettingsCard
+import com.gzmtuview.ui.settings.SettingsPage
 import com.gzmtuview.ui.settings.settingsCardBase
-import com.gzmtuview.ui.settings.settingsPageBaseResolved
 import com.gzmtuview.ui.settings.SettingsRow
+import com.gzmtuview.ui.settings.SettingsSectionTitle
+import com.gzmtuview.ui.tools.ToolFieldLabel
+import com.gzmtuview.ui.tools.ToolPrimaryButton
+import com.gzmtuview.ui.tools.ToolSegmentedChoice
 import com.gzmtuview.ui.wallpaper.Wallpaper
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -101,14 +98,6 @@ private val Blue = Color(0xFF3A8DCC)
 private val BlueBar = Color(0x8C3A8DCC)
 private val Orange = Color(0xFFFB923C)
 private val OrangeDark = Color(0xFFFF8F00)
-private val Pink = Color(0xFFE86A9E)
-
-/** 生活习惯按钮着色（能耗梯度：省电=青绿 / 标准=琥珀 / 高耗=红橙）。 */
-private val kHabitTints = mapOf(
-    "省电型" to Color(0xFF34B87A),
-    "标准型" to Color(0xFFE09540),
-    "高耗型" to Color(0xFFE05A4E),
-)
 
 /** 快捷区间（点一下即定好起止，省去翻日历）。 */
 private val kPresets = listOf("近 7 天" to 7L, "近 30 天" to 30L, "近 90 天" to 90L)
@@ -199,26 +188,13 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
             )
         },
     ) {
-        val scheme = MaterialTheme.colorScheme
-        val pageBase = settingsPageBaseResolved()
-        val ink = Wallpaper.adaptiveInk(scheme.onSurface)
-        val labelColor = Wallpaper.adaptiveInk(scheme.onSurface, variant = true)
-        Column(Modifier.fillMaxSize().background(pageBase)) {
-            GlassTopBar(
-                title = "电费估算",
-                backgroundColor = pageBase,
-                contentColor = ink,
-                leading = {
-                    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
-                },
-            )
-            Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 100.dp),
-            ) {
+        SettingsPage(title = "电费估算", onBack = onBack) {
+            val scheme = MaterialTheme.colorScheme
+            Spacer(Modifier.height(8.dp))
+
             // ---- 估算区间 ----
-            SectionLabel("估算区间", color = labelColor)
-            SettingsGroup(cardColor = settingsCardBase()) {
+            SettingsSectionTitle("估算区间")
+            SettingsCard {
                 SettingsRow(
                     title = "${rangeStart.cn()} ~ ${rangeEnd.cn()}",
                     subtitle = "${rangeEnd.toEpochDay() - rangeStart.toEpochDay() + 1} 天 · " +
@@ -232,32 +208,20 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                     onClick = { showRangePicker = true },
                 )
             }
-            Spacer(Modifier.height(20.dp))
+
+            Spacer(Modifier.height(16.dp))
 
             // ---- 宿舍模型 ----
-            SectionLabel("宿舍模型", color = labelColor)
-            SettingsGroup(cardColor = settingsCardBase()) {
+            SettingsSectionTitle("宿舍模型")
+            SettingsCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    FieldCaption("宿舍类别")
+                    ToolFieldLabel("宿舍类别")
                     Spacer(Modifier.height(9.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TintedGlassButton(
-                            label = "男生宿舍",
-                            selected = isMale,
-                            tint = Blue,
-                            backdropColor = settingsCardBase(),
-                            modifier = Modifier.weight(1f),
-                            onClick = { isMale = true },
-                        )
-                        TintedGlassButton(
-                            label = "女生宿舍",
-                            selected = !isMale,
-                            tint = Pink,
-                            backdropColor = settingsCardBase(),
-                            modifier = Modifier.weight(1f),
-                            onClick = { isMale = false },
-                        )
-                    }
+                    ToolSegmentedChoice(
+                        options = listOf("男生宿舍", "女生宿舍"),
+                        selectedIndex = if (isMale) 0 else 1,
+                        onSelect = { isMale = it == 0 },
+                    )
                 }
                 GroupDivider()
                 SettingsRow(
@@ -281,21 +245,13 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                 )
                 GroupDivider()
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    FieldCaption("生活习惯")
+                    ToolFieldLabel("生活习惯")
                     Spacer(Modifier.height(9.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        kStyleFactor.keys.forEach { k ->
-                            TintedGlassButton(
-                                label = k,
-                                selected = style == k,
-                                // 能耗梯度：省电=绿 / 标准=琥珀 / 高耗=红橙
-                                tint = kHabitTints[k] ?: Orange,
-                                backdropColor = settingsCardBase(),
-                                modifier = Modifier.weight(1f),
-                                onClick = { style = k },
-                            )
-                        }
-                    }
+                    ToolSegmentedChoice(
+                        options = kStyleFactor.keys.toList(),
+                        selectedIndex = kStyleFactor.keys.indexOf(style).coerceAtLeast(0),
+                        onSelect = { style = kStyleFactor.keys.elementAt(it) },
+                    )
                 }
                 if (model.estimated) {
                     GroupDivider()
@@ -318,27 +274,39 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+
+            Spacer(Modifier.height(20.dp))
 
             // ---- 主操作 ----
-            GlassActionButton(
+            ToolPrimaryButton(
                 label = if (loading) "估算中…" else "开始估算",
                 icon = Icons.Outlined.Calculate,
                 loading = loading,
                 enabled = !loading,
                 onClick = { runEstimate() },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             )
             error?.let {
                 Spacer(Modifier.height(10.dp))
-                Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = OrangeDark)
+                Text(
+                    it,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = OrangeDark,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
 
             // ---- 结果 ----
             result?.let {
-                Spacer(Modifier.height(26.dp))
-                SectionLabel("估算结果", color = labelColor)
-                EstimateResultView(it, model.name, ctx)
+                Spacer(Modifier.height(24.dp))
+                SettingsSectionTitle("估算结果")
+                EstimateResultView(
+                    r = it,
+                    modelName = model.name,
+                    ctx = ctx,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
 
             // ---- 脚注 ----
@@ -368,19 +336,8 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                 )
                 NoteText("当前计算模型版本：v26.26.37", scheme)
             }
-            }
         }
     }
-}
-
-@Composable
-private fun FieldCaption(text: String) {
-    Text(
-        text,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 // ---- 区间选择：液态玻璃对话框 + 自绘月历 ----
@@ -755,10 +712,11 @@ private fun EstimateResultView(
     r: EstimateResult,
     modelName: String,
     ctx: android.content.Context,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(settingsCardBase())
             .padding(16.dp),

@@ -60,6 +60,7 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
         val wallpaperBlur = floatPreferencesKey("wallpaper_blur")
         val wallpaperGlobal = booleanPreferencesKey("wallpaper_global")
         val themeMode = stringPreferencesKey("theme_mode")
+        val tabletUi = booleanPreferencesKey("tablet_ui")
         val lastSyncDay = stringPreferencesKey("last_sync_day")
         val splashAd = booleanPreferencesKey("splash_ad")
     }
@@ -272,6 +273,10 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
     fun saveThemeMode(mode: ThemeMode) {
         runBlocking { update { it[K.themeMode] = mode.name } }
     }
+
+    /** 平板端 UI（Beta，默认关）：开启后宽屏（≥600dp）才使用侧栏/分屏布局。 */
+    fun loadTabletUi(): Boolean = readBool(K.tabletUi, false)
+    fun saveTabletUi(value: Boolean) = writeBool(K.tabletUi, value)
 
     /** 主题模式的响应式订阅：个性化页选择后主题立即重组，无需重启。 */
     fun themeModeFlow(): Flow<ThemeMode> = context.settingsDataStore.data.map { p ->

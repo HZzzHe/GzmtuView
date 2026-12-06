@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.gzmtuview.ui.LocalNavRailTitleAlpha
 import com.gzmtuview.ui.glass.KyantMiuixBackdrop
 import com.gzmtuview.ui.glass.LayeredBackdrop
 import com.gzmtuview.ui.glass.PageBackgroundBackdrop
@@ -62,13 +64,21 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
+ * 分屏设置右栏（嵌入态）标记：二级页不再画返回按钮、标题锁定折叠态，
+ * 左栏列表负责导航——对齐 Nexio 平板设置的分屏语义。
+ */
+internal val LocalSettingsEmbedded = staticCompositionLocalOf { false }
+
+/**
  * 设置族页面统一外壳：折叠大标题玻璃顶栏 + 渐进模糊带 + 内容捕获层。
  * 主页 [expandable] = true（大标题随滚动折叠）；二级页 false（常驻折叠栏）。
+ * 页面恒为实底基色（不显示壁纸背景）：与侧栏的实底材质同色，
+ * 覆盖页上的侧栏因此不需要（也无法）折射背景。
  *
  * 配色不走 Miuix 的 surface/surfaceContainer 语义：本应用的 Miuix 映射沿用
  * 旧 Flutter 色板（surface 近白、surfaceContainer 浅灰蓝，已全面中性化），明暗关系与 Miuix 默认
  * （页面灰、卡片白）相反，直接照搬会得到「白底灰卡」。这里固定用设置族色板：
- * 浅色 = 灰底 + 近白卡片，深色 = 主题 surface + 让位壁纸。
+ * 浅色 = 灰底 + 近白卡片，深色 = 主题 surface。
  */
 @Composable
 internal fun SettingsPage(
@@ -77,9 +87,21 @@ internal fun SettingsPage(
     expandable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val embedded = LocalSettingsEmbedded.current
     val pageBase = settingsPageBase()
-    var headerPx by remember { mutableIntStateOf(0) }
-    val headerTopPad = with(LocalDensity.current) { headerPx.toDp() }
+    val expandableNow = expandable && !embedded
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // 非展开页的顶栏高度是常量（状态栏 + 折叠栏）：内容顶距首帧即终值，
+    // 分屏右栏整页切换（账号 → 功能）时不依赖测量、不闪跳。
+    // 展开页（设置主页大标题）仍由实测高度驱动滚动折叠。
+    val collapsedTopPad = statusBarTop + TopAppBarDefaults.CollapsedHeight
+    var headerPx by remember {
+        mutableIntStateOf(
+            with(density) { collapsedTopPad.toPx() }.toInt(),
+        )
+    }
+    val headerTopPad = if (expandableNow) with(density) { headerPx.toDp() } else collapsedTopPad
     val contentBackdrop = rememberLayerBackdrop()
     val bgBaseColor = rememberUpdatedState(pageBase)
     // 设置族是滑入覆盖页：SlideOverShell 不透明，页内透不出壁纸；顶带若采样壁纸
@@ -100,7 +122,6 @@ internal fun SettingsPage(
     val bandBrush = remember(bandColor) {
         GlassTopAppBarDefaults.bandBrush(bandColor.copy(alpha = 0.30f))
     }
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val blurBandHeight = statusBarTop + TopAppBarDefaults.CollapsedHeight + 10.dp
     val blurGradient = remember(blurBandHeight) {
         ProgressiveBlur.Top.copy(curve = 0.6f)
@@ -115,7 +136,7 @@ internal fun SettingsPage(
     val scrollBehavior = MiuixScrollBehavior()
     val scrollState = rememberScrollState()
 
-    Box(Modifier.fillMaxSize().background(settingsPageBaseResolved())) {
+    Box(Modifier.fillMaxSize().background(pageBase)) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -149,21 +170,27 @@ internal fun SettingsPage(
             GlassTopAppBar(
                 title = title,
                 largeTitle = title,
-                expandable = expandable,
+                expandable = expandableNow,
                 backdrop = barBackdrop,
                 scrollBehavior = scrollBehavior,
                 bandBrush = bandBrush,
-                navigationIcon = {
-                    MiuixGlassIconButton(
-                        onClick = onBack,
-                        inheritTopBarMaterial = false,
-                        backdrop = barBackdrop,
-                    ) {
-                        Icon(
-                            MiuixIcons.Symbol.ChevronBackward.toImageVector(),
-                            "返回",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
+                // 宽屏侧栏折叠胶囊覆盖顶栏中央：标题按 rail 进度淡出（绘制阶段读取）
+                titleAlpha = LocalNavRailTitleAlpha.current,
+                navigationIcon = if (embedded) {
+                    {}
+                } else {
+                    {
+                        MiuixGlassIconButton(
+                            onClick = onBack,
+                            inheritTopBarMaterial = false,
+                            backdrop = barBackdrop,
+                        ) {
+                            Icon(
+                                MiuixIcons.Symbol.ChevronBackward.toImageVector(),
+                                "返回",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 },
             )
@@ -226,24 +253,33 @@ internal fun SettingsMiuixRow(
     icon: ImageVector,
     accent: Color,
     showChevron: Boolean = true,
+    selected: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    BasicComponent(
-        title = title,
-        summary = summary,
-        startAction = { SettingsEntryIcon(icon, accent) },
-        endActions = if (showChevron) {
-            {
-                Icon(
-                    Icons.Outlined.ChevronRight,
-                    null,
-                    Modifier.size(17.dp),
-                    tint = MiuixTheme.colorScheme.onBackgroundVariant,
-                )
-            }
-        } else {
-            null
-        },
-        onClick = onClick,
-    )
+    // 分屏左栏的当前详情项：浅高亮色块（色彩级 alpha，捕获层子树内安全）
+    val rowBg = if (selected) {
+        MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f)
+    } else {
+        Color.Transparent
+    }
+    Box(Modifier.fillMaxWidth().background(rowBg)) {
+        BasicComponent(
+            title = title,
+            summary = summary,
+            startAction = { SettingsEntryIcon(icon, accent) },
+            endActions = if (showChevron) {
+                {
+                    Icon(
+                        Icons.Outlined.ChevronRight,
+                        null,
+                        Modifier.size(17.dp),
+                        tint = MiuixTheme.colorScheme.onBackgroundVariant,
+                    )
+                }
+            } else {
+                null
+            },
+            onClick = onClick,
+        )
+    }
 }

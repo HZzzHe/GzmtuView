@@ -5,6 +5,7 @@ import android.content.Context
 import com.gzmtuview.data.cache.ScheduleCache
 import com.gzmtuview.data.net.ZFClient
 import com.gzmtuview.data.pref.SettingsStore
+import com.gzmtuview.ui.TabletUi
 import com.gzmtuview.ui.glass.Haptics
 import com.gzmtuview.ui.wallpaper.Wallpaper
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,8 @@ class GmuApplication : Application() {
         Haptics.enabled = store.loadHapticFeedback()
         // 自定义壁纸（beta，默认关）：读一次偏好，本地壁纸文件解码放 IO 协程
         Wallpaper.attach(applicationContext)
+        // 平板端 UI（beta，默认关）：宽屏是否启用侧栏/分屏布局
+        TabletUi.attach(applicationContext)
         // 初始化 ZFClient（读取 baseUrl/preferHttps 偏好；DataStore 首次读取放 IO）
         client = runBlocking(Dispatchers.IO) {
             val baseUrl = store.loadBaseUrl()

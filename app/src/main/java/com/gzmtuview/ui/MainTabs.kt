@@ -14,26 +14,27 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import com.gzmtuview.ui.exams.ExamsScreen
 import com.gzmtuview.ui.schedule.ScheduleScreen
 import com.gzmtuview.ui.schedule.ScheduleSearchScreen
 import com.gzmtuview.ui.settings.SettingsScreen
 import com.gzmtuview.ui.tools.ToolsScreen
+import com.gzmtuview.ui.wallpaper.Wallpaper
 
 /**
- * 主界面：课表(0) / 考试(1) 两个底栏 tab + 工具箱(2，无底栏位，从课表「更多」进入)
- * + 设置/搜索覆盖页。玻璃外壳（含底栏）在此层单实例——主 tab 切换只换 [AppScreen]
+ * 主界面：课表(0) / 考试(1) 两个底栏 tab + 设置/工具箱覆盖页 + 搜索浮层。
+ * 玻璃外壳（含底栏）在此层单实例——主 tab 切换只换 [AppScreen]
  * body 里的 [AnimatedContent]，底栏/顶栏浮层恒定不重建；主 tab 间切页 =
  * 新页 96%→100% 缩放 + 淡入（从内打开）。
  *
- * 搜索是 [AppScreen] 的全屏浮层：`GlassSearchOverlay` 由 `searchOpen` 驱动原生展开/
- * 收起（胶囊从顶栏落下），不再走右侧滑入，因此再次打开能复用同一套动画；
- * 底栏由 `bottomBarSuppressed` 同步退场。
+ * 全局「更多」菜单由 [AppScreen] 持有（顶栏「⋮」或侧栏右上角触发），
+ * 因此考试等任意页面都能换学期/导出/进工具箱，不再依赖课表页。
  *
- * 设置页仍是 [PredictiveSlideOver] 覆盖层（父 = 主 tab，子 = 设置）：进入右滑覆盖、
- * 系统返回手势跟手右滑出、父页视差归位——与设置内二级子页（账号/功能）、工具箱
- * 二级子页（体测/电费）共用同一套预测性返回机制。嵌套时更深的手势处理器优先，
- * 故「账号 → 设置 → 课表」逐级返回互不干扰。
+ * 覆盖页（设置/工具箱）按宽度分两套打开方式：
+ * - 手机：[PredictiveSlideOver] 右滑覆盖 + 跟手预测性返回；
+ * - 平板（≥600dp）：原地静态切换（对齐 Nexio 的平板做法，不要滑动动画）——
+ *   覆盖页直接替换主内容，系统返回用普通 BackHandler 关闭。
  */
 @Composable
 fun MainTabs(
@@ -42,78 +43,129 @@ fun MainTabs(
     openSettingsRequest: Int = 0,
     onSettingsRequestHandled: () -> Unit = {},
 ) {
-    // tab：底栏 0/1；2 = 工具箱（无底栏位）。settingsOpen：设置覆盖页；searchOpen：搜索浮层
+    // tab：底栏 0/1；settingsOpen/toolsOpen：两种覆盖页（互斥）；searchOpen：搜索浮层
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var toolsOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     // 开屏广告摇一摇 → 直达设置页：数值自增即触发（初始 0 不动作），处理完由 AppRoot 归零
     LaunchedEffect(openSettingsRequest) {
         if (openSettingsRequest > 0) {
             searchOpen = false
+            toolsOpen = false
             settingsOpen = true
             onSettingsRequestHandled()
         }
     }
-    // 导航目标：3 = 设置覆盖页，4 = 课程搜索页；其余 = 切主 tab 并关闭覆盖页
+    // 导航目标：2 = 工具箱覆盖页，3 = 设置覆盖页，4 = 课程搜索；其余 = 切主 tab 并关闭覆盖页
     fun navigate(dest: Int) {
         when (dest) {
-            3 -> settingsOpen = true
+            2 -> {
+                settingsOpen = false
+                toolsOpen = true
+            }
+            3 -> {
+                toolsOpen = false
+                settingsOpen = true
+            }
             4 -> searchOpen = true
             else -> {
                 settingsOpen = false
+                toolsOpen = false
                 searchOpen = false
                 tab = dest
             }
         }
     }
-    // 主 tab（考试/工具箱）系统返回先回课表，再次返回才退出应用；
-    // 设置覆盖页由 PredictiveSlideOver、搜索浮层由自身的返回处理接管，故此处禁用
-    androidx.activity.compose.BackHandler(enabled = !settingsOpen && !searchOpen && tab != 0) { tab = 0 }
+    val overlayOpen = settingsOpen || toolsOpen
+    // 平板端 UI（Beta）开关：关闭时全端保持手机式布局（覆盖页仍走滑动 + 预测性返回）
+    val isWide = TabletUi.enabled.value && LocalConfiguration.current.screenWidthDp >= 600
+
+    // 主 tab 内容（两种打开方式共用）
+    @Composable
+    fun MainTabBody() {
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                val enter = fadeIn(tween(190)) + scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = tween(190, easing = LinearOutSlowInEasing),
+                )
+                (enter togetherWith fadeOut(tween(90))).apply { targetContentZIndex = 1f }
+            },
+            label = "pageSwitch",
+        ) { page ->
+            when (page) {
+                0 -> ScheduleScreen(
+                    onLogout = onLogout,
+                    onNavigate = { navigate(it) },
+                    onRelogin = onRelogin,
+                )
+                1 -> ExamsScreen(onLogout = onLogout, onNavigate = { navigate(it) })
+            }
+        }
+    }
+
+    if (!overlayOpen) {
+        androidx.activity.compose.BackHandler(enabled = !searchOpen && tab != 0) { tab = 0 }
+    } else if (isWide) {
+        // 平板覆盖页：普通返回关闭（无预测动画，静态切换语义）
+        androidx.activity.compose.BackHandler(enabled = true) {
+            settingsOpen = false
+            toolsOpen = false
+        }
+    }
     AppScreen(
         selectedIndex = tab,
         onSelect = { navigate(it) },
         onSearch = { navigate(4) },
+        onOpenSettings = { navigate(3) },
+        onOpenTools = { navigate(2) },
+        // 设置页打开时侧栏高亮「设置」（次级项）；工具箱无侧栏条目，维持主 tab 高亮
+        railSelectedIndex = if (settingsOpen) NavDests.size + 1 else null,
         // 搜索是原生展开的全屏浮层：底栏在它展开期间同步退场
         bottomBarSuppressed = searchOpen,
         fullScreenOverlay = {
             ScheduleSearchScreen(
                 expanded = searchOpen,
                 onBack = { searchOpen = false },
+                // 与当前页面同一壁纸策略：课表页恒显示，其他页仅在全局壁纸时显示
+                showWallpaper = Wallpaper.shown && (Wallpaper.global.value || tab == 0),
             )
         },
     ) {
-        PredictiveSlideOver<String>(
-            childKey = if (settingsOpen) "settings" else null,
-            onRequestClose = { settingsOpen = false },
-            parent = {
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                        val enter = fadeIn(tween(190)) + scaleIn(
-                            initialScale = 0.96f,
-                            animationSpec = tween(190, easing = LinearOutSlowInEasing),
-                        )
-                        (enter togetherWith fadeOut(tween(90))).apply { targetContentZIndex = 1f }
-                    },
-                    label = "pageSwitch",
-                ) { page ->
-                    when (page) {
-                        0 -> ScheduleScreen(
+        if (isWide) {
+            // 平板：覆盖页原地替换（Nexio 式静态切换，不滑动、不保留父页组合）
+            when {
+                settingsOpen -> SettingsScreen(
+                    onLogout = onLogout,
+                    onNavigate = { navigate(it) },
+                )
+                toolsOpen -> ToolsScreen(onBack = { toolsOpen = false })
+                else -> MainTabBody()
+            }
+        } else {
+            PredictiveSlideOver<String>(
+                childKey = when {
+                    settingsOpen -> "settings"
+                    toolsOpen -> "tools"
+                    else -> null
+                },
+                onRequestClose = {
+                    settingsOpen = false
+                    toolsOpen = false
+                },
+                parent = { MainTabBody() },
+                child = { key ->
+                    when (key) {
+                        "settings" -> SettingsScreen(
                             onLogout = onLogout,
                             onNavigate = { navigate(it) },
-                            onRelogin = onRelogin,
                         )
-                        1 -> ExamsScreen(onLogout = onLogout, onNavigate = { navigate(it) })
-                        2 -> ToolsScreen(
-                            onLogout = onLogout,
-                            onBack = { navigate(0) },
-                        )
+                        "tools" -> ToolsScreen(onBack = { toolsOpen = false })
                     }
-                }
-            },
-            child = {
-                SettingsScreen(onLogout = onLogout, onNavigate = { navigate(it) })
-            },
-        )
+                },
+            )
+        }
     }
 }

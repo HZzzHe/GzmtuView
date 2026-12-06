@@ -1,19 +1,33 @@
 package com.gzmtuview.ui.glass
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.gzmtuview.ui.theme.appCardBase
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.BackdropPipeline
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlurEffect
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
  * 考试/成绩长卡与登录输入卡共用的磨砂玻璃管线：textureBlur 同款效果
@@ -32,6 +46,50 @@ internal data class CardGlassPipeline(
     }
 
     override fun requiresOffscreenCompositing(size: Size, density: Density): Boolean = false
+}
+
+/**
+ * 页面长卡（考试/成绩/搜索结果）：卡面透明，对「只有背景」的采样源
+ * （[LocalPageBackgroundBackdrop]：页面底色 + 壁纸 + 压暗）做磨砂 —— 圆角内
+ * 重度模糊 + 颜色混合层；着色器不可用时退回不透明实色卡。
+ * [onClick] 非空时按 Miuix Card 的可点击卡处理（按压反馈）。
+ */
+@Composable
+internal fun PageGlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 20.dp,
+    onClick: (() -> Unit)? = null,
+    pressFeedbackType: PressFeedbackType = PressFeedbackType.Sink,
+    showIndication: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val pageBg = LocalPageBackgroundBackdrop.current
+    val bgBackdrop = remember(pageBg) { pageBg?.let { KyantMiuixBackdrop(it) } }
+    val glass = bgBackdrop != null && isRuntimeShaderSupported()
+    val blurColors = rememberCardBlurColors()
+    val pipeline = remember(shape, blurColors) { CardGlassPipeline(shape, blurColors) }
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (glass) {
+                    Modifier.drawBackdrop(backdrop = bgBackdrop!!, pipeline = pipeline)
+                } else {
+                    Modifier
+                },
+            ),
+        cornerRadius = cornerRadius,
+        insideMargin = PaddingValues(0.dp),
+        colors = CardDefaults.defaultColors(
+            color = if (glass) Color.Transparent else appCardBase(),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        onClick = onClick,
+        pressFeedbackType = pressFeedbackType,
+        showIndication = showIndication,
+        content = content,
+    )
 }
 
 /**

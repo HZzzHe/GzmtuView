@@ -14,16 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Female
-import androidx.compose.material.icons.filled.Male
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,17 +51,15 @@ import com.gzmtuview.data.model.PhysicalTestScorer
 import com.gzmtuview.data.model.TestGender
 import com.gzmtuview.data.model.TestGrade
 import com.gzmtuview.ui.ScreenScaffold
-import com.gzmtuview.ui.glass.GlassIconButton
-import com.gzmtuview.ui.glass.GlassTopBar
 import com.gzmtuview.ui.glass.LocalMiuixBackdrop
-import com.gzmtuview.ui.glass.TintedGlassButton
 import com.gzmtuview.ui.settings.GroupDivider
-import com.gzmtuview.ui.settings.SectionLabel
-import com.gzmtuview.ui.settings.SettingsGroup
-import com.gzmtuview.ui.settings.settingsCardBase
-import com.gzmtuview.ui.settings.settingsPageBaseResolved
+import com.gzmtuview.ui.settings.SettingsCard
+import com.gzmtuview.ui.settings.SettingsPage
 import com.gzmtuview.ui.settings.SettingsRow
-import com.gzmtuview.ui.wallpaper.Wallpaper
+import com.gzmtuview.ui.settings.SettingsSectionTitle
+import com.gzmtuview.ui.settings.settingsCardBase
+import com.gzmtuview.ui.tools.ToolFieldLabel
+import com.gzmtuview.ui.tools.ToolSegmentedChoice
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
@@ -75,10 +68,12 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 
 private val Orange = Color(0xFFFF9800)
 private val AccentBlue = Color(0xFF3A8DCC)
+private val AccentPink = Color(0xFFE86A9E)
 
 /**
  * 体测成绩计算：实时评分，总分 <50 橙色提醒。对齐 Flutter PhysicalTestPage。
- * 页面壳与工具箱主页一致（surface 底 + GlassTopBar + surfaceContainer 分组卡）；
+ * 与设置族/工具箱统一：折叠玻璃顶栏（[SettingsPage]，恒实底不显示壁纸）+
+ * 分组卡输入行；性别用新版分段选择（[ToolSegmentedChoice]）。
  * 年级选择用 Miuix [GlassDropdownPopup]（值对齐展开 + 选中勾）。
  */
 @Composable
@@ -153,126 +148,104 @@ fun PhysicalTestScreen(onBack: () -> Unit) {
             }
         },
     ) {
-        val scheme = MaterialTheme.colorScheme
-        val pageBase = settingsPageBaseResolved()
-        val ink = Wallpaper.adaptiveInk(scheme.onSurface)
-        val labelColor = Wallpaper.adaptiveInk(scheme.onSurface, variant = true)
-        Column(Modifier.fillMaxSize().background(pageBase)) {
-            GlassTopBar(
-                title = "体测成绩计算",
-                backgroundColor = pageBase,
-                contentColor = ink,
-                leading = {
-                    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
-                },
-            )
-            Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 100.dp),
-            ) {
-                // ---- 受测者 ----
-                SectionLabel("受测者", color = labelColor)
-                SettingsGroup(cardColor = settingsCardBase()) {
-                    SettingsRow(
-                        title = "性别",
-                        showChevron = false,
-                        trailing = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // 男=航海蓝 / 女=玫粉
-                                TintedGlassButton(
-                                    label = "男",
-                                    icon = Icons.Filled.Male,
-                                    selected = gender == TestGender.MALE,
-                                    tint = Color(0xFF3A8DCC),
-                                    backdropColor = settingsCardBase(),
-                                    onClick = { gender = TestGender.MALE },
-                                )
-                                TintedGlassButton(
-                                    label = "女",
-                                    icon = Icons.Filled.Female,
-                                    selected = gender == TestGender.FEMALE,
-                                    tint = Color(0xFFE86A9E),
-                                    backdropColor = settingsCardBase(),
-                                    onClick = { gender = TestGender.FEMALE },
-                                )
-                            }
+        SettingsPage(title = "体测成绩计算", onBack = onBack) {
+            Spacer(Modifier.height(8.dp))
+
+            // ---- 受测者 ----
+            SettingsSectionTitle("受测者")
+            SettingsCard {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    ToolFieldLabel("性别")
+                    Spacer(Modifier.height(9.dp))
+                    // 男=航海蓝 / 女=玫粉：分段控件的选中块取对应色
+                    ToolSegmentedChoice(
+                        options = listOf("男", "女"),
+                        selectedIndex = if (gender == TestGender.MALE) 0 else 1,
+                        onSelect = {
+                            gender = if (it == 0) TestGender.MALE else TestGender.FEMALE
                         },
-                    )
-                    GroupDivider()
-                    // 年级：Miuix 下拉偏好行的交互（点行展开、值对齐、选中勾），
-                    // 展开期间行尾当前值由锚点淡出，箭头翻向下方
-                    SettingsRow(
-                        title = "年级",
-                        showChevron = false,
-                        modifier = Modifier
-                            .glassPopupAnchorRow(gradeAnchor)
-                            .onGloballyPositioned { gradeRowBounds = it.boundsInWindow() },
-                        onClick = { showGradeMenu = true },
-                        trailing = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    gradeLabel(grade),
-                                    modifier = Modifier.glassPopupAnchorValue(gradeAnchor),
-                                    fontSize = 16.sp,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                                Spacer(Modifier.width(2.dp))
-                                Icon(
-                                    Icons.Outlined.ChevronRight,
-                                    null,
-                                    Modifier.size(18.dp)
-                                        .rotate(if (showGradeMenu) 90f else 0f),
-                                    tint = scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                )
-                            }
-                        },
+                        accent = if (gender == TestGender.MALE) AccentBlue else AccentPink,
                     )
                 }
-                Spacer(Modifier.height(20.dp))
-
-                // ---- 身体数据 ----
-                SectionLabel("身体数据", color = labelColor)
-                SettingsGroup(cardColor = settingsCardBase()) {
-                    PField("身高", "cm", "170", height, KeyboardType.Decimal) { height = it }
-                    GroupDivider()
-                    PField("体重", "kg", "60", weight, KeyboardType.Decimal) { weight = it }
-                    if (bmi != null) {
-                        GroupDivider()
-                        BmiRow(bmi)
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
-
-                // ---- 测试项目 ----
-                SectionLabel("测试项目", color = labelColor)
-                SettingsGroup(cardColor = settingsCardBase()) {
-                    PField("肺活量", "mL", "4500", vital, KeyboardType.Decimal) { vital = it }
-                    GroupDivider()
-                    PField("50 米跑", "秒", "7.5", fifty, KeyboardType.Decimal) { fifty = it }
-                    GroupDivider()
-                    PField("坐位体前屈", "cm", "10", reach, KeyboardType.Decimal) { reach = it }
-                    GroupDivider()
-                    PField("立定跳远", "cm", "230", jump, KeyboardType.Decimal) { jump = it }
-                    GroupDivider()
-                    PField(
-                        if (gender == TestGender.MALE) "引体向上" else "一分钟仰卧起坐",
-                        "次", "15", pull, KeyboardType.Decimal,
-                    ) { pull = it }
-                    GroupDivider()
-                    PField(
-                        if (gender == TestGender.MALE) "1000 米跑" else "800 米跑",
-                        "分:秒", "3:40", run, KeyboardType.Text,
-                    ) { run = it }
-                }
-                Spacer(Modifier.height(26.dp))
-
-                // ---- 结果 ----
-                if (result != null) {
-                    SectionLabel("评分结果", color = labelColor)
-                    PhysicalResultView(result)
-                }
-                Spacer(Modifier.height(32.dp))
+                GroupDivider()
+                // 年级：Miuix 下拉偏好行的交互（点行展开、值对齐、选中勾），
+                // 展开期间行尾当前值由锚点淡出，箭头翻向下方
+                SettingsRow(
+                    title = "年级",
+                    showChevron = false,
+                    modifier = Modifier
+                        .glassPopupAnchorRow(gradeAnchor)
+                        .onGloballyPositioned { gradeRowBounds = it.boundsInWindow() },
+                    onClick = { showGradeMenu = true },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                gradeLabel(grade),
+                                modifier = Modifier.glassPopupAnchorValue(gradeAnchor),
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                null,
+                                Modifier.size(18.dp)
+                                    .rotate(if (showGradeMenu) 90f else 0f),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            )
+                        }
+                    },
+                )
             }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ---- 身体数据 ----
+            SettingsSectionTitle("身体数据")
+            SettingsCard {
+                PField("身高", "cm", "170", height, KeyboardType.Decimal) { height = it }
+                GroupDivider()
+                PField("体重", "kg", "60", weight, KeyboardType.Decimal) { weight = it }
+                if (bmi != null) {
+                    GroupDivider()
+                    BmiRow(bmi)
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ---- 测试项目 ----
+            SettingsSectionTitle("测试项目")
+            SettingsCard {
+                PField("肺活量", "mL", "4500", vital, KeyboardType.Decimal) { vital = it }
+                GroupDivider()
+                PField("50 米跑", "秒", "7.5", fifty, KeyboardType.Decimal) { fifty = it }
+                GroupDivider()
+                PField("坐位体前屈", "cm", "10", reach, KeyboardType.Decimal) { reach = it }
+                GroupDivider()
+                PField("立定跳远", "cm", "230", jump, KeyboardType.Decimal) { jump = it }
+                GroupDivider()
+                PField(
+                    if (gender == TestGender.MALE) "引体向上" else "一分钟仰卧起坐",
+                    "次", "15", pull, KeyboardType.Decimal,
+                ) { pull = it }
+                GroupDivider()
+                PField(
+                    if (gender == TestGender.MALE) "1000 米跑" else "800 米跑",
+                    "分:秒", "3:40", run, KeyboardType.Text,
+                ) { run = it }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            // ---- 结果 ----
+            if (result != null) {
+                SettingsSectionTitle("评分结果")
+                PhysicalResultView(result)
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -371,7 +344,7 @@ private fun PhysicalResultView(r: PhysicalTestResult) {
     val scheme = MaterialTheme.colorScheme
     val cardColor = settingsCardBase()
     val totalColor = if (r.failed) Orange else scheme.primary
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         // 总分卡
         Row(
             Modifier.fillMaxWidth()
@@ -384,9 +357,11 @@ private fun PhysicalResultView(r: PhysicalTestResult) {
                 Text("总分", fontSize = 13.sp, color = scheme.onSurfaceVariant)
                 Text(
                     "已测 ${r.filledCount}/7 项 · " +
-                        if (r.filledCount >= 7)
+                        if (r.filledCount >= 7) {
                             (if (r.failed) "不及格（<50）" else "及格")
-                        else "继续填写实时更新",
+                        } else {
+                            "继续填写实时更新"
+                        },
                     fontSize = 12.sp,
                     color = if (r.failed) Orange else scheme.onSurfaceVariant,
                 )
@@ -413,8 +388,12 @@ private fun PhysicalResultView(r: PhysicalTestResult) {
                     Column(Modifier.weight(1f)) {
                         Text(item.name, fontSize = 15.sp)
                         if (item.note.isNotEmpty()) {
-                            Text(item.note, fontSize = 11.sp, color = scheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 2.dp))
+                            Text(
+                                item.note,
+                                fontSize = 11.sp,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
                         }
                     }
                     Spacer(Modifier.width(8.dp))

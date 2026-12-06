@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +44,7 @@ import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.pref.SettingsStore
 import com.gzmtuview.data.pref.ThemeMode
 import com.gzmtuview.ui.ScreenScaffold
+import com.gzmtuview.ui.TabletUi
 import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.glass.Haptics
 import com.gzmtuview.ui.glass.LiquidGlassSwitch
@@ -79,7 +82,8 @@ fun PersonalizeScreen(
     var loaded by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(false) }
     var global by remember { mutableStateOf(true) }
-    var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+    // 主题模式订阅偏好流：壁纸联动（切换壁纸/移除）会自动改模式，这里要跟着刷新
+    val themeMode by app.store.themeModeFlow().collectAsState(initial = app.store.loadThemeMode())
     var showThemeMenu by remember { mutableStateOf(false) }
     var showRemoveConfirm by remember { mutableStateOf(false) }
     val themeAnchor = rememberGlassPopupAnchor()
@@ -88,7 +92,6 @@ fun PersonalizeScreen(
     LaunchedEffect(Unit) {
         enabled = app.store.loadWallpaperEnabled()
         global = app.store.loadWallpaperGlobal()
-        themeMode = app.store.loadThemeMode()
         loaded = true
     }
 
@@ -159,7 +162,6 @@ fun PersonalizeScreen(
                             },
                             selected = themeMode == mode,
                             onClick = {
-                                themeMode = mode
                                 showThemeMenu = false
                                 scope.launch { app.store.saveThemeMode(mode) }
                             },
@@ -287,6 +289,25 @@ fun PersonalizeScreen(
                     onClick = { showThemeMenu = true },
                     role = Role.DropdownList,
                 )
+                // 平板端 UI（Beta）开关：只在宽屏（≥600dp）设备显示；手机端不出现。
+                // 与主题模式同卡直排、不加行分割线（分组卡内统一无分割线）
+                if (LocalConfiguration.current.screenWidthDp >= 600) {
+                    BasicComponent(
+                        title = "启用平板端 UI（Beta）",
+                        summary = if (TabletUi.enabled.value) {
+                            "已启用：侧栏导航、设置分屏与平板切页"
+                        } else {
+                            "关闭时使用手机端界面布局（底栏 + 覆盖式页面）"
+                        },
+                        endActions = {
+                            LiquidGlassSwitch(
+                                checked = TabletUi.enabled.value,
+                                onCheckedChange = { next -> TabletUi.setEnabled(ctx, next) },
+                                backdropColor = cardColor,
+                            )
+                        },
+                    )
+                }
             }
 
             Spacer(Modifier.height(16.dp))

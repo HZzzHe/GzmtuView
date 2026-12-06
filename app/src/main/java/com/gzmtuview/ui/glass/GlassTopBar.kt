@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gzmtuview.ui.LocalNavRailTitleAlpha
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -57,6 +59,9 @@ fun GlassTopBar(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val barBackdrop = rememberLayerBackdrop()
+    // 宽屏侧栏折叠胶囊居顶栏中央：标题按 rail 进度淡出（颜色级 alpha，
+    // 捕获层内不能用离屏层）。无侧栏时恒为 1。
+    val titleAlpha = LocalNavRailTitleAlpha.current()
     // 有 leading（返回按钮）时标题给左侧导航槽让位：12dp 槽边距 + 36dp 按钮 + 8dp 间隙
     val titleStart = if (leading != null) 56.dp else 16.dp
     Box(
@@ -92,12 +97,14 @@ fun GlassTopBar(
                     style = MaterialTheme.typography.titleLarge,
                     // 压缩 MiSans 默认行高：标题底部到第二行的间隙对齐 Flutter 版
                     lineHeight = 30.sp,
-                    color = contentColor,
+                    color = contentColor.copy(alpha = contentColor.alpha * titleAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (titleTrailing != null) {
-                    Box(Modifier.padding(start = 12.dp)) { titleTrailing() }
+                    CompositionLocalProvider(LocalTopBarTitleAlphaValue provides titleAlpha) {
+                        Box(Modifier.padding(start = 12.dp)) { titleTrailing() }
+                    }
                 }
             }
             if (subtitle != null) {
@@ -143,6 +150,9 @@ fun GlassTopBar(
         }
     }
 }
+
+/** 顶栏标题行当前透明度（0..1）：同行后缀里的文字/图标按此同步淡出，避免胶囊下残留。 */
+val LocalTopBarTitleAlphaValue = compositionLocalOf { 1f }
 
 /** 页内玻璃按钮的局部折射源；无 GlassTopBar 时为 null（回落到全局捕获层）。 */
 val LocalTopBarBackdrop = staticCompositionLocalOfNull()

@@ -40,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,66 +48,28 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
 import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.color.ensureCourseColorIndex
-import com.gzmtuview.data.export.CsvExportResult
-import com.gzmtuview.data.export.WakeupCsvExporter
 import com.gzmtuview.data.model.skipKey
 import com.gzmtuview.ui.glass.GlassTopBar
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.shadow.Shadow
-import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedCornerStyle
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import com.gzmtuview.ui.glass.LocalAppBackdrop
-import com.gzmtuview.ui.glass.LocalMiuixBackdrop
 import com.gzmtuview.ui.glass.LocalPageBackgroundBackdrop
+import com.gzmtuview.ui.glass.LocalTopBarTitleAlphaValue
 import com.gzmtuview.ui.glass.KyantMiuixBackdrop
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-
-import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.GlassPopupItem
-import top.yukonga.miuix.kmp.glass.GlassPopupSizing
-import top.yukonga.miuix.kmp.glass.GlassSecondaryPopup
-import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.GlassIconButton as MiuixGlassIconButton
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Loop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.gzmtuview.widget.WidgetPusher
 import com.gzmtuview.data.model.Course
 import com.gzmtuview.data.model.HolidayAdjustCalendar
@@ -115,15 +78,14 @@ import com.gzmtuview.data.model.WeekDates
 import com.gzmtuview.data.model.usableFor
 import com.gzmtuview.data.net.ZFException
 import com.gzmtuview.ui.LocalHostSuppressed
+import com.gzmtuview.ui.LocalNavRailHostsActions
 import com.gzmtuview.ui.LocalPageHost
 import com.gzmtuview.ui.ScreenScaffold
 import androidx.activity.compose.BackHandler
 import com.gzmtuview.ui.sync.DailySync
 import com.gzmtuview.ui.sync.SyncPhase
 import com.gzmtuview.ui.wallpaper.Wallpaper
-import kotlinx.coroutines.launch
 import com.gzmtuview.ui.glass.GlassDialog
-import com.gzmtuview.ui.glass.GlassPopupSelectableItem
 import com.gzmtuview.ui.glass.Haptics
 import com.gzmtuview.ui.glass.LiquidSlider
 import com.gzmtuview.ui.theme.schedulePageBase
@@ -154,6 +116,15 @@ internal object SchedulePageCache {
     val errorState = mutableStateOf<String?>(null)
     /** PC 课表接口失联、备用通道只拿到当前学期：提示可完整收录（进程内只弹一次） */
     val fallbackNoticeState = mutableStateOf(false)
+    /**
+     * 全局「更多」菜单（侧栏右上角/顶栏）在任意页面切换学期：递增后，
+     * 课表页在场则立即重载；不在场时已置 [loadedState] = false，进入时由 initLoad 接管。
+     */
+    val semesterVersionState = mutableIntStateOf(0)
+    var semesterVersionConsumed: Int = 0
+    /** 全局「更多」菜单的手动刷新请求：课表页在场强制重载，不在场时进入后补做 */
+    val refreshVersionState = mutableIntStateOf(0)
+    var refreshVersionConsumed: Int = 0
 
     /** 登出时清空（下个会话重新加载） */
     fun reset() {
@@ -207,7 +178,6 @@ fun ScheduleScreen(
     var showWeekJump by remember { mutableStateOf(false) }
     // 周次跳转对话框：先在对话框内选周次（暂存），点确认才提交
     var pendingWeekF by remember { mutableFloatStateOf(1f) }
-    var showRefreshConfirm by remember { mutableStateOf(false) }
     // 会话失效/同步失败不再常驻角落芯片：阶段一到就弹一次说明对话框
     var showSyncFailInfo by remember { mutableStateOf(false) }
     var showReloginInfo by remember { mutableStateOf(false) }
@@ -225,7 +195,6 @@ fun ScheduleScreen(
             else -> {}
         }
     }
-    var exportResult by remember { mutableStateOf<CsvExportResult?>(null) }
     // 每日同步的变化清单：进程级状态，切页/返回后仍会提示一次，直到用户确认
     val pendingChanges = DailySync.changed.value
     val fallbackNotice by SchedulePageCache.fallbackNoticeState
@@ -395,81 +364,40 @@ fun ScheduleScreen(
     }
 
 
-    LaunchedEffect(Unit) { initLoad() }
-
-    // —— "更多"菜单：Miuix 玻璃弹层（按钮为锚点，菜单/学期二级挂在 AppScreen overlay）——
-    var menuOpen by remember { mutableStateOf(false) }
-    val moreAnchor = rememberGlassPopupAnchor()
-
-    // —— 玻璃对话框（手动刷新确认，官方 DialogContent 配方）——
-    var refreshShow by remember { mutableStateOf(false) }
-    // 课程详情对话框的选中课程与所在日期（ScheduleGrid 点击回调提升；"全部"页日期为 null）
-    var detailCourse by remember { mutableStateOf<com.gzmtuview.data.model.Course?>(null) }
-    var detailDate by remember { mutableStateOf<LocalDate?>(null) }
-    var refreshShown by remember { mutableStateOf(false) }
-    val refreshPop = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(refreshShow) {
-        if (refreshShow) {
-            refreshShown = true
-            refreshPop.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 500f))
-        } else if (refreshShown) {
-            refreshPop.animateTo(0f, tween(durationMillis = 120))
-            refreshShown = false
+    // 初始化完成后消费「更多」菜单（任意页面可达）留下的换学期/刷新请求：
+    // 课表页在场时立即执行；不在场时换学期已置 loadedState=false，由上面的 initLoad 接管
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        initLoad()
+        initialized = true
+    }
+    LaunchedEffect(
+        initialized,
+        SchedulePageCache.semesterVersionState.value,
+        SchedulePageCache.refreshVersionState.value,
+    ) {
+        if (!initialized) return@LaunchedEffect
+        if (SchedulePageCache.semesterVersionState.value > SchedulePageCache.semesterVersionConsumed) {
+            SchedulePageCache.semesterVersionConsumed = SchedulePageCache.semesterVersionState.value
+            loading = true
+            loadSchedule() // 换学期重载（内部可能自动定位当前周）
+        }
+        if (SchedulePageCache.refreshVersionState.value > SchedulePageCache.refreshVersionConsumed) {
+            SchedulePageCache.refreshVersionConsumed = SchedulePageCache.refreshVersionState.value
+            loadSchedule(forceRefresh = true)
         }
     }
 
+    // 侧栏展开时搜索/设置入口在侧栏，顶栏「更多」不再重复绘制
+    val railHostsActions = LocalNavRailHostsActions.current
+
+    // 课程详情对话框的选中课程与所在日期（ScheduleGrid 点击回调提升；"全部"页日期为 null）
+    var detailCourse by remember { mutableStateOf<com.gzmtuview.data.model.Course?>(null) }
+    var detailDate by remember { mutableStateOf<LocalDate?>(null) }
+
     ScreenScaffold(
-        // 菜单玻璃浮层（主窗口坐标；Popup 子窗口内 drawBackdrop 采样坐标会错位）
+        // 页面自己的玻璃浮层（对话框等，主窗口坐标；全局「更多」菜单由外壳提供）
         overlay = {
-            ScheduleMoreMenu(
-                open = menuOpen,
-                anchor = moreAnchor,
-                items = listOf(
-                    ScheduleMenuItem("设置") { onNavigate(3) },
-                    ScheduleMenuItem("导出课表 CSV") {
-                        if (courses.isEmpty()) {
-                            toast("当前暂无课表可导出")
-                        } else {
-                            scope.launch {
-                                val out = WakeupCsvExporter.export(ctx, courses)
-                                if (out == null) {
-                                    toast("课表导出失败")
-                                } else {
-                                    exportResult = out
-                                }
-                            }
-                        }
-                    },
-                    ScheduleMenuItem("学期选择", expandable = true) {},
-                    // 工具箱不再占底栏位，入口收进「更多」；搜索已由底栏圆钮承担（dest=4）
-                    ScheduleMenuItem("工具箱") { onNavigate(2) },
-                    ScheduleMenuItem("手动刷新") { refreshShow = true },
-                ),
-                semesters = semesters,
-                selectedSemester = selected,
-                onSemesterSelect = { sem ->
-                    menuOpen = false
-                    if (sem != selected) {
-                        selected = sem
-                        scope.launch { loadSchedule() } // 换学期重载（内部可能自动定位当前周）
-                    }
-                },
-                onDismiss = { menuOpen = false },
-            )
-        // 手动刷新确认（玻璃对话框，官方 DialogContent 配方）
-        GlassDialog(
-            visible = refreshShow,
-            onDismissRequest = { refreshShow = false },
-            title = "确认刷新？",
-            textString = "刷新会重新访问教务系统获取最新数据。请勿频繁刷新，以免被服务器判定为异常行为。",
-            confirmText = "确认刷新",
-            onConfirm = {
-                refreshShow = false
-                scope.launch { loadSchedule(forceRefresh = true) }
-            },
-            dismissText = "取消",
-            onDismiss = { refreshShow = false },
-        )
         // 每日同步发现数据变了：玻璃对话框（原来的 Toast 会被切页销毁、也压不住底栏）
         GlassDialog(
             visible = pendingChanges.isNotEmpty(),
@@ -570,51 +498,6 @@ fun ScheduleScreen(
             dismissText = "取消",
             onDismiss = { showWeekJump = false },
         )
-    exportResult?.let { res ->
-        GlassDialog(
-            visible = true,
-            onDismissRequest = { exportResult = null },
-            title = "课表已导出",
-            text = {
-                Column {
-                    Text(
-                        "已保存为 WakeUp 课程表兼容 CSV，可通过文件管理器或分享发送到 WakeUp 导入：",
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(0.68f),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(res.displayPath, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmText = "分享",
-            onConfirm = {
-                exportResult = null
-                val uri = res.shareUri
-                if (uri != null) {
-                    runCatching {
-                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        ctx.startActivity(android.content.Intent.createChooser(intent, "分享课表 CSV"))
-                    }.onFailure { toast("无法调起分享") }
-                }
-            },
-            dismissText = "复制路径",
-            onDismiss = {
-                exportResult = null
-                runCatching {
-                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                        as android.content.ClipboardManager
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("路径", res.displayPath))
-                    toast("文件路径已复制")
-                }
-            },
-        )
-    }
-
     // 课程详情（玻璃对话框，从 ScheduleGrid 提升到 overlay 主窗口坐标）
     detailCourse?.let { c ->
         val date = detailDate
@@ -688,9 +571,13 @@ fun ScheduleScreen(
                     // 顶栏直接落在壁纸上：标题/后缀按背板亮度自适应取深墨或亮墨
                     contentColor = Wallpaper.adaptiveInk(MaterialTheme.colorScheme.onSurface),
                     titleTrailing = {
+                        // 侧栏折叠胶囊压在顶栏中央：后缀随标题同步淡出并按需停用点击
+                        val titleAlpha = LocalTopBarTitleAlphaValue.current
                         Row(
                             Modifier
-                                .clickable { if (semesters.isNotEmpty()) showWeekJump = true }
+                                .clickable(enabled = titleAlpha > 0.5f) {
+                                    if (semesters.isNotEmpty()) showWeekJump = true
+                                }
                                 .padding(vertical = 4.dp, horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -700,7 +587,10 @@ fun ScheduleScreen(
                                 }
                                 append(if (currentPage == 0) "全部课程" else "第 $currentPage 周")
                             }
-                            val subInk = Wallpaper.adaptiveInk(MaterialTheme.colorScheme.onSurfaceVariant, variant = true)
+                            val subInk = Wallpaper.adaptiveInk(
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                variant = true,
+                            ).copy(alpha = titleAlpha)
                             Text(sub, fontSize = 12.sp, color = subInk)
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.Filled.UnfoldMore, null, Modifier.size(14.dp), tint = subInk)
@@ -708,33 +598,39 @@ fun ScheduleScreen(
                     },
                     // 与系统相册对齐：右侧按钮离屏幕边缘留 18dp（默认 8dp 太贴边）
                     trailingEndPadding = 18.dp,
-                ) {
-                    // Miuix 玻璃按钮：既作弹层锚点（共享按钮表面/坐标），
-                    // 打开期间由 anchor 隐藏本体并绘制替身，收起时缩回原位。
-                    // 采样页面背景（底色/壁纸/压暗），不含页面内容与玻璃自身：
-                    // 顶栏局部捕获层是透明的，玻璃材质拿不到背景、深浅色都显不出来。
-                    val pageBackground = LocalPageBackgroundBackdrop.current
-                    val moreBackdrop = remember(pageBackground) {
-                        pageBackground?.let { KyantMiuixBackdrop(it) }
-                    }
-                    MiuixGlassIconButton(
-                        onClick = {
-                            Haptics.tap()
-                            menuOpen = true
-                        },
-                        modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 18.dp),
-                        backdrop = moreBackdrop,
-                        size = 36.dp,
-                    ) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            "更多",
-                            Modifier
-                                .size(18.dp)
-                                .glassPopupAnchorContent(moreAnchor),
-                        )
-                    }
-                }
+                    // 宽屏侧栏展开时「更多」入口在侧栏右上角，顶栏不再重复绘制
+                    trailing = if (railHostsActions) {
+                        null
+                    } else {
+                        {
+                            // Miuix 玻璃按钮：既作全局菜单锚点（外壳统一创建的 host.moreAnchor），
+                            // 打开期间由 anchor 隐藏本体并绘制替身，收起时缩回原位。
+                            // 采样页面背景（底色/壁纸/压暗），不含页面内容与玻璃自身：
+                            // 顶栏局部捕获层是透明的，玻璃材质拿不到背景、深浅色都显不出来。
+                            val pageBackground = LocalPageBackgroundBackdrop.current
+                            val moreBackdrop = remember(pageBackground) {
+                                pageBackground?.let { KyantMiuixBackdrop(it) }
+                            }
+                            MiuixGlassIconButton(
+                                onClick = {
+                                    Haptics.tap()
+                                    host.openMore(host.moreAnchor)
+                                },
+                                modifier = Modifier.glassPopupAnchor(host.moreAnchor, cornerRadius = 18.dp),
+                                backdrop = moreBackdrop,
+                                size = 36.dp,
+                            ) {
+                                Icon(
+                                    Icons.Filled.MoreVert,
+                                    "更多",
+                                    Modifier
+                                        .size(18.dp)
+                                        .glassPopupAnchorContent(host.moreAnchor),
+                                )
+                            }
+                        }
+                    },
+                )
                 // 离线不再有页内横幅：当日同步失败只由底栏那颗「同步失败」芯片说明，
                 // 点它才展开说明对话框（避免横幅与芯片同时出现）。
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -807,131 +703,6 @@ fun ScheduleScreen(
                 }
             }
         }
-}
-
-/** 课表页「更多」菜单项；行样式由 Miuix GlassPopupItem 负责。 */
-private class ScheduleMenuItem(
-    val label: String,
-    /** true：不执行 [action]，点击展开学期二级弹层 */
-    val expandable: Boolean = false,
-    val action: () -> Unit,
-)
-
-/**
- * 「更多」菜单：Miuix 玻璃弹层。
- * - 一级 [GlassTransformPopup] 从「⋮」按钮长出；
- * - 「学期选择」行展开 [GlassSecondaryPopup] 二级，选完或返回即回落一级。
- * 背景采样：AppScreen 在菜单打开/收起期间用 Miuix layerBackdrop 记录页面
- * （见 [com.gzmtuview.ui.PageHost.miuixCapture]），弹层渲染在捕获层之外。
- */
-@Composable
-private fun ScheduleMoreMenu(
-    open: Boolean,
-    anchor: GlassPopupAnchor,
-    items: List<ScheduleMenuItem>,
-    semesters: List<Semester>,
-    selectedSemester: Semester?,
-    onSemesterSelect: (Semester) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val density = LocalDensity.current
-    val backdrop = LocalMiuixBackdrop.current
-    var secondary by remember { mutableStateOf(false) }
-    var stacked by remember { mutableStateOf(false) }
-    // 触发行静止范围（窗口坐标）：打开二级前冻结，二级弹层按它展开
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
-    var frozenBounds by remember { mutableStateOf(Rect.Zero) }
-    var primaryWidth by remember { mutableStateOf(GlassPopupDefaults.MinWidth) }
-    // 一级收起时清掉二级，避免下次打开残留
-    LaunchedEffect(open) { if (!open) secondary = false }
-    // 宿主没有导航分发器时 Miuix 的预测性返回不生效，补一个普通返回
-    if (LocalNavigationEventDispatcherOwner.current == null) {
-        BackHandler(enabled = open) {
-            if (secondary) secondary = false else onDismiss()
-        }
-    }
-
-    Box(Modifier.fillMaxSize()) {
-        GlassTransformPopup(
-            show = open,
-            onDismissRequest = onDismiss,
-            anchor = anchor,
-            backdrop = backdrop,
-            anchorContent = {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    null,
-                    Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            },
-            stacked = stacked,
-            sizing = GlassPopupSizing(minWidth = 200.dp, maxWidth = 240.dp),
-            onMeasured = { primaryWidth = with(density) { it.width.toDp() } },
-        ) {
-            items.forEach { item ->
-                GlassPopupItem(
-                    text = item.label,
-                    showArrow = item.expandable,
-                    // 箭头默认取 onSurfaceContainerVariant，在亮壁纸透出的灰色玻璃上
-                    // 对比度不足（深色下约 1.2:1），与正文同色才清晰
-                    summaryColor = MiuixTheme.colorScheme.onSurfaceContainer,
-                    // 二级打开时箭头转向；预测性返回回收时跟随进度转回
-                    arrowRotation = {
-                        if (item.expandable && stacked) {
-                            90f * (1f - anchor.secondaryBackProgress)
-                        } else {
-                            0f
-                        }
-                    },
-                    modifier = if (item.expandable) {
-                        Modifier.onGloballyPositioned {
-                            if (!stacked) rowBounds = it.boundsInWindow()
-                        }
-                    } else {
-                        Modifier
-                    },
-                    onClick = {
-                        if (item.expandable) {
-                            frozenBounds = rowBounds
-                            stacked = true
-                            secondary = true
-                        } else {
-                            onDismiss()
-                            item.action()
-                        }
-                    },
-                )
-            }
-        }
-        GlassSecondaryPopup(
-            show = secondary,
-            onDismissRequest = { secondary = false },
-            anchorBounds = frozenBounds,
-            backdrop = backdrop,
-            materialAnchor = anchor,
-            sizing = GlassPopupSizing(minWidth = primaryWidth, maxWidth = 240.dp),
-            onDismissFinished = { stacked = false },
-        ) {
-            // 标题行 = 被盖住的那一行：点它收回二级。
-            // Miuix 文档/示例的二级菜单没有分隔线（标题行 + 选项行直接相接）；
-            // 自绘线在深色玻璃上对比不足，且滚动条会从线上穿过，故与上游对齐不再画线。
-            GlassPopupItem(
-                text = "学期选择",
-                showArrow = true,
-                arrowRotation = { -90f },
-                summaryColor = MiuixTheme.colorScheme.onSurfaceContainer,
-                onClick = { secondary = false },
-            )
-            semesters.forEach { sem ->
-                GlassPopupSelectableItem(
-                    text = sem.label,
-                    selected = sem == selectedSemester,
-                    onClick = { onSemesterSelect(sem) },
-                )
-            }
-        }
-    }
 }
 
 /** 警示红：与考试页「回顾中」按钮同色（同步失败 / 重新登录芯片的底色） */

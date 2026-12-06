@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +56,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +80,7 @@ import com.gzmtuview.ui.glass.KyantMiuixBackdrop
 import com.gzmtuview.ui.glass.LocalAppBackdrop
 import com.gzmtuview.ui.theme.appCardBase
 import com.gzmtuview.ui.theme.appPageBase
+import com.gzmtuview.ui.wallpaper.Wallpaper
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.CancellationException
@@ -86,12 +92,10 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBlurBackdrop
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import com.gzmtuview.ui.glass.PageGlassCard
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -142,6 +146,8 @@ private class SearchIndex(
 fun ScheduleSearchScreen(
     expanded: Boolean,
     onBack: () -> Unit,
+    /** 搜索页是否显示壁纸（与当前页面的壁纸策略一致） */
+    showWallpaper: Boolean = false,
 ) {
     var category by remember { mutableStateOf(SearchCategory.ALL) }
     val ctx = LocalContext.current
@@ -210,10 +216,14 @@ fun ScheduleSearchScreen(
     val categoryBackdrop = remember(searchBackdrop) { KyantMiuixBackdrop(searchBackdrop) }
     Box(Modifier.fillMaxSize()) {
         val listState = rememberLazyListState()
-        // 与考试页一致：列表还在顶部时分类条只留白轨，结果从下方滚过才淡入玻璃与投影；
-        // 否则浮层一打开就带着“已滚动”的材质状态
+        // 与考试页一致：有全局壁纸时分类条常驻通透玻璃（页面本身就是图，静止态也给模糊与投影）；
+        // 无壁纸时按滚动状态显隐（还在顶部只留白轨，结果滚过才淡入玻璃）
         val categoryMaterialShown by remember {
-            derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+            derivedStateOf {
+                Wallpaper.shownGlobally ||
+                    listState.firstVisibleItemIndex > 0 ||
+                    listState.firstVisibleItemScrollOffset > 0
+            }
         }
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         GlassSearchOverlay(
@@ -237,7 +247,47 @@ fun ScheduleSearchScreen(
             // 玻璃会发黑。
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().layerBackdrop(searchBackdrop)) {
-                    Box(Modifier.matchParentSize().background(appPageBase()))
+                    // 搜索页位于 AppScreen 捕获层之外：自己铺与页面同构的背景。
+                    // 支持壁纸：启用壁纸且当前页面策略允许时画壁纸 + 压暗遮罩，
+                    // 否则回落页面基色（Miuix 浮层自带的 surface 背景被这层盖住）。
+                    val wp = if (showWallpaper && Wallpaper.shown) {
+                        Wallpaper.displayBitmap.value ?: Wallpaper.bitmap.value
+                    } else {
+                        null
+                    }
+                    val ime = WindowInsets.ime
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .layout { measurable, constraints ->
+                                // 键盘弹出时 Miuix 内容层被 imePadding 压缩；背景层补回
+                                // IME 高度，保持与无键盘时同尺寸、同裁切 —— 壁纸不随
+                                // 键盘上下移动（多出的部分绘制到键盘下方，不可见）。
+                                val imePx = ime.getBottom(this)
+                                val expandedH = constraints.maxHeight + imePx
+                                val placeable = measurable.measure(
+                                    Constraints.fixed(constraints.maxWidth, expandedH),
+                                )
+                                layout(constraints.maxWidth, constraints.maxHeight) {
+                                    placeable.place(0, 0)
+                                }
+                            },
+                    ) {
+                        Box(Modifier.fillMaxSize().background(appPageBase()))
+                        if (wp != null) {
+                            Image(
+                                bitmap = wp,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(
+                                Modifier.fillMaxSize().background(
+                                    Color.Black.copy(alpha = Wallpaper.dim.value),
+                                ),
+                            )
+                        }
+                    }
                     SearchResultList(
                         listState = listState,
                         // 搜索胶囊底缘 statusTop+48dp → 20dp 间隙 → 分类条 40dp
@@ -248,6 +298,11 @@ fun ScheduleSearchScreen(
                         category = category,
                         collecting = collecting,
                         collectStatus = collectStatus,
+                        titleColor = if (wp != null) {
+                            Wallpaper.adaptiveInk(MiuixTheme.colorScheme.onBackgroundVariant)
+                        } else {
+                            MiuixTheme.colorScheme.onBackgroundVariant
+                        },
                         onCollect = {
                             if (!collecting) {
                                 // 键盘展开时确认框会被输入法顶住，先收起再弹
@@ -316,6 +371,7 @@ private fun SearchResultList(
     category: SearchCategory,
     collecting: Boolean,
     collectStatus: String?,
+    titleColor: Color,
     onCollect: () -> Unit,
 ) {
     val courseHits = remember(index, query, category) {
@@ -362,14 +418,10 @@ private fun SearchResultList(
                 item {
                     SmallTitle(
                         text = "课程 · ${courseHits.size} 门",
+                        textColor = titleColor,
                         insideMargin = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp),
                     )
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 20.dp,
-                        insideMargin = PaddingValues(0.dp),
-                        colors = GlassCardDefaults.colors(color = appCardBase()),
-                    ) {
+                    PageGlassCard {
                         courseHits.forEach { hit ->
                             CourseHitRow(hit, colorIndex)
                         }
@@ -380,6 +432,7 @@ private fun SearchResultList(
                 item {
                     SmallTitle(
                         text = "考试 · ${examHits.size} 条",
+                        textColor = titleColor,
                         insideMargin = PaddingValues(
                             start = 12.dp,
                             end = 12.dp,
@@ -387,12 +440,7 @@ private fun SearchResultList(
                             bottom = 8.dp,
                         ),
                     )
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 20.dp,
-                        insideMargin = PaddingValues(0.dp),
-                        colors = GlassCardDefaults.colors(color = appCardBase()),
-                    ) {
+                    PageGlassCard {
                         examHits.forEach { hit ->
                             ExamHitRow(hit)
                         }
@@ -465,12 +513,7 @@ private fun SearchMessageCard(
     loading: Boolean,
 ) {
     val scheme = MiuixTheme.colorScheme
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        insideMargin = PaddingValues(0.dp),
-        colors = GlassCardDefaults.colors(color = appCardBase()),
-    ) {
+    PageGlassCard {
         if (loading) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
@@ -521,13 +564,7 @@ private fun CollectionFooter(
     onCollect: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        insideMargin = PaddingValues(0.dp),
-        colors = GlassCardDefaults.colors(color = appCardBase()),
-        pressFeedbackType = PressFeedbackType.Sink,
-        showIndication = true,
+    PageGlassCard(
         onClick = if (collecting) null else onCollect,
     ) {
         Row(

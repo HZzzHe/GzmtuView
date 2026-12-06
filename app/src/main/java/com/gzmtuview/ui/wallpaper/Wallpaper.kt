@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.pref.SettingsStore
+import com.gzmtuview.data.pref.ThemeMode
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -228,8 +229,32 @@ object Wallpaper {
         global.value = store.loadWallpaperGlobal()
         dim.value = store.loadWallpaperDim()
         blur.value = store.loadWallpaperBlur()
-        if (!enabled.value) return
+        if (!enabled.value) {
+            // 无壁纸：清掉失效的「跟随壁纸」模式（回落跟随系统）
+            fallbackThemeIfFollowingWallpaper(ctx)
+            return
+        }
+        // 启动不改主题模式：自动「跟随壁纸」只发生在启用/更换壁纸那一刻，
+        // 之后用户手动选择的模式重启后保持
         fireAndForgetDecode(ctx)
+    }
+
+    /** 主题模式联动（异步写盘；与当前值相同则跳过）。 */
+    private fun applyThemeModeAsync(ctx: Context, mode: ThemeMode) {
+        saveScope.launch {
+            val store = GmuApplication.deps(ctx).store
+            if (store.loadThemeMode() != mode) store.saveThemeMode(mode)
+        }
+    }
+
+    /** 壁纸不存在/被移除时，若主题还停在「跟随壁纸」则回落跟随系统。 */
+    private fun fallbackThemeIfFollowingWallpaper(ctx: Context) {
+        saveScope.launch {
+            val store = GmuApplication.deps(ctx).store
+            if (store.loadThemeMode() == ThemeMode.FOLLOW_WALLPAPER) {
+                store.saveThemeMode(ThemeMode.SYSTEM)
+            }
+        }
     }
 
     private fun fireAndForgetDecode(ctx: Context) {
@@ -246,6 +271,7 @@ object Wallpaper {
             displayBitmap.value = null
             avgColor.value = Color.Unspecified
             bottomColor.value = Color.Unspecified
+            fallbackThemeIfFollowingWallpaper(ctx)
             return@withContext
         }
         val bmp = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
@@ -255,6 +281,7 @@ object Wallpaper {
             displayBitmap.value = null
             avgColor.value = Color.Unspecified
             bottomColor.value = Color.Unspecified
+            fallbackThemeIfFollowingWallpaper(ctx)
         } else {
             sampleAverages(bmp)
             val image = bmp.asImageBitmap()
@@ -314,6 +341,8 @@ object Wallpaper {
         bitmap.value = image
         displayBitmap.value = image
         scheduleDisplayRebuild(ctx, immediate = true)
+        // 切换壁纸：自动切到「跟随壁纸」（用户之后仍可手动改）
+        applyThemeModeAsync(ctx, ThemeMode.FOLLOW_WALLPAPER)
         null
     }
 
@@ -321,7 +350,14 @@ object Wallpaper {
     fun setEnabled(ctx: Context, value: Boolean) {
         GmuApplication.deps(ctx).store.saveWallpaperEnabled(value)
         enabled.value = value
-        if (value && bitmap.value == null) fireAndForgetDecode(ctx)
+        if (value) {
+            // 启用壁纸：自动切到「跟随壁纸」
+            applyThemeModeAsync(ctx, ThemeMode.FOLLOW_WALLPAPER)
+            if (bitmap.value == null) fireAndForgetDecode(ctx)
+        } else {
+            // 关闭/移除壁纸：自动切回「跟随系统」
+            applyThemeModeAsync(ctx, ThemeMode.SYSTEM)
+        }
     }
 
     fun setGlobal(ctx: Context, value: Boolean) {

@@ -13,10 +13,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,16 +35,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +56,7 @@ import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.net.ProjectRepo
 import com.gzmtuview.ui.PredictiveSlideOver
 import com.gzmtuview.ui.ScreenScaffold
+import com.gzmtuview.ui.TabletUi
 import com.gzmtuview.ui.feature.AccountScreen
 import com.gzmtuview.ui.feature.FeatureDisplayScreen
 import com.gzmtuview.ui.feature.PersonalizeScreen
@@ -57,7 +64,6 @@ import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.theme.appCardBase
 import com.gzmtuview.ui.theme.appPageBase
 import com.gzmtuview.ui.update.UpdateCenter
-import com.gzmtuview.ui.wallpaper.Wallpaper
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
 import top.yukonga.miuix.kmp.icon.symbol.Document
@@ -70,7 +76,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 版本号（与原生工程发布版本一致）。 */
-const val kAppVersion = "v0.2.0"
+const val kAppVersion = "v0.2.1"
 
 /**
  * 页面基色（对照第三方设置页截图）：浅色为中性灰、深色为深灰，
@@ -86,18 +92,12 @@ internal fun settingsPageBase(): Color = appPageBase()
 internal fun settingsCardBase(): Color = appCardBase()
 
 /**
- * 设置族页面根底色（含全局壁纸策略）：仅深色模式让位给壁纸，浅色模式恒为不透明
- * [LightPageBase]。浅色下若让位成透明，压暗后的深色壁纸会从近白卡片间透出，
- * 既与浅色观感冲突、又让直接画在页面底上的小节标题/说明文字失去对比（用户反馈）。
- */
-@Composable
-internal fun settingsPageBaseResolved(): Color =
-    Wallpaper.pageBaseDarkYield(settingsPageBase())
-
-/**
  * 设置页：账号 / 功能 入口 + 关于信息。
  * Miuix 设置语言（对照 Miuix 文档示例）：折叠大标题玻璃顶栏 + 渐进模糊带 +
  * SmallTitle 小节 + Card/BasicComponent 分组行。
+ *
+ * 宽屏（平板）走 Nexio 式分屏：左栏列表常驻、右栏详情随选中项切换；
+ * 手机仍是覆盖式 [PredictiveSlideOver]（子页跟手预测性返回）。
  */
 @Composable
 fun SettingsScreen(
@@ -106,14 +106,94 @@ fun SettingsScreen(
 ) {
     val ctx = LocalContext.current
     val app = GmuApplication.deps(ctx)
-    var sub by remember { mutableStateOf<String?>(null) }
     var showProjectHomeConfirm by remember { mutableStateOf(false) }
     // 彩蛋：连点「GZMTU View」5 次切换开屏摇一摇广告；两次点击间隔超过 1.5 秒重新计数
     var brandClicks by remember { mutableIntStateOf(0) }
     var brandLastClick by remember { mutableLongStateOf(0L) }
+    val onBrandClick: () -> Unit = {
+        val now = SystemClock.elapsedRealtime()
+        brandClicks = if (now - brandLastClick > 1500L) 1 else brandClicks + 1
+        brandLastClick = now
+        if (brandClicks >= 5) {
+            brandClicks = 0
+            val enabled = !app.store.loadSplashAd()
+            app.store.saveSplashAd(enabled)
+            Toast.makeText(
+                ctx,
+                if (enabled) "开屏摇一摇广告已开启（连点 5 次可关闭）"
+                else "开屏摇一摇广告已关闭",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val onProjectHome: () -> Unit = { showProjectHomeConfirm = true }
     // 未配置 ProjectRepo.SLUG 时为 null：此时「项目主页」一行不出现
     val homeUrl = ProjectRepo.homeUrl
 
+    // 平板端 UI（Beta）开关：关闭时即使宽屏也使用手机式覆盖页
+    val isWide = TabletUi.enabled.value && LocalConfiguration.current.screenWidthDp >= 600
+    if (isWide) {
+        // 平板分屏：左 = 设置列表（选中高亮），右 = 详情；默认落在「账号」。
+        // 左栏宽度按「屏幕宽」固定（非可用宽）：侧栏收回/展开只平移内容，
+        // 内部布局不重排（对齐 Nexio 的 39% 屏宽口径），避免切换时抽搐。
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp
+        val leftWidth = (screenWidthDp * 0.39f).dp.coerceIn(300.dp, 480.dp)
+        var detailKey by rememberSaveable { mutableStateOf("account") }
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(leftWidth).fillMaxHeight()) {
+                ScreenScaffold(
+                    hideBottomBar = true,
+                    overlay = {
+                        ProjectHomeConfirmDialog(
+                            ctx = ctx,
+                            homeUrl = homeUrl,
+                            visible = showProjectHomeConfirm,
+                            onDismiss = { showProjectHomeConfirm = false },
+                        )
+                    },
+                ) {
+                    SettingsHome(
+                        updateChecking = UpdateCenter.checking,
+                        onBack = { onNavigate(0) },
+                        selectedKey = detailKey,
+                        onOpenAccount = { detailKey = "account" },
+                        onOpenFeature = { detailKey = "feature" },
+                        onOpenPersonalization = { detailKey = "personalization" },
+                        onBrandClick = onBrandClick,
+                        projectHomeUrl = homeUrl,
+                        onOpenProjectHome = onProjectHome,
+                        onOpenLicense = { detailKey = "license" },
+                        onCheckUpdate = { UpdateCenter.check(ctx, manual = true) },
+                    )
+                }
+            }
+            // Nexio 式发丝分隔线：两栏各自独立滚动
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .width(0.6.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                CompositionLocalProvider(LocalSettingsEmbedded provides true) {
+                    when (detailKey) {
+                        "account" -> AccountScreen(
+                            app = app,
+                            onLogout = onLogout,
+                            onBack = {},
+                        )
+                        "feature" -> FeatureDisplayScreen(app = app, onBack = {})
+                        "personalization" -> PersonalizeScreen(app = app, onBack = {})
+                        "license" -> LicensesScreen(onBack = {})
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // —— 手机：覆盖式设置页 ——
+    var sub by remember { mutableStateOf<String?>(null) }
     // 二级子页（账号/功能）：覆盖式父页常驻 + 子页浮层，支持跟手预测性返回。
     // 主页「返回」回课表主 tab 交由 MainTabs 外层预测性返回容器接管。
     PredictiveSlideOver(
@@ -124,30 +204,10 @@ fun SettingsScreen(
                 hideBottomBar = true,
                 // 玻璃对话框必须挂主窗口 overlay 槽（Popup 取色错位、捕获层内自采样崩溃）
                 overlay = {
-                    GlassDialog(
+                    ProjectHomeConfirmDialog(
+                        ctx = ctx,
+                        homeUrl = homeUrl,
                         visible = showProjectHomeConfirm,
-                        onDismissRequest = { showProjectHomeConfirm = false },
-                        title = "项目主页",
-                        textString = "是否打开浏览器访问 ${homeUrl.orEmpty().removePrefix("https://")} ？",
-                        confirmText = "打开",
-                        onConfirm = {
-                            showProjectHomeConfirm = false
-                            runCatching {
-                                ctx.startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        Uri.parse(homeUrl.orEmpty()),
-                                    ),
-                                )
-                            }.onFailure {
-                                Toast.makeText(
-                                    ctx,
-                                    "无法打开浏览器，请手动访问 ${homeUrl.orEmpty().removePrefix("https://")}",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                        dismissText = "取消",
                         onDismiss = { showProjectHomeConfirm = false },
                     )
                 },
@@ -155,28 +215,13 @@ fun SettingsScreen(
                 SettingsHome(
                     updateChecking = UpdateCenter.checking,
                     onBack = { onNavigate(0) },
+                    selectedKey = null,
                     onOpenAccount = { sub = "account" },
                     onOpenFeature = { sub = "feature" },
                     onOpenPersonalization = { sub = "personalization" },
-                    onBrandClick = {
-                        val now = SystemClock.elapsedRealtime()
-                        brandClicks =
-                            if (now - brandLastClick > 1500L) 1 else brandClicks + 1
-                        brandLastClick = now
-                        if (brandClicks >= 5) {
-                            brandClicks = 0
-                            val enabled = !app.store.loadSplashAd()
-                            app.store.saveSplashAd(enabled)
-                            Toast.makeText(
-                                ctx,
-                                if (enabled) "开屏摇一摇广告已开启（连点 5 次可关闭）"
-                                else "开屏摇一摇广告已关闭",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    },
+                    onBrandClick = onBrandClick,
                     projectHomeUrl = homeUrl,
-                    onOpenProjectHome = { showProjectHomeConfirm = true },
+                    onOpenProjectHome = onProjectHome,
                     onOpenLicense = { sub = "license" },
                     onCheckUpdate = { UpdateCenter.check(ctx, manual = true) },
                 )
@@ -203,11 +248,49 @@ fun SettingsScreen(
     )
 }
 
+/** 「项目主页」确认对话框：设置主页/分屏左栏共用；未配置仓库时为 null、不弹。 */
+@Composable
+private fun ProjectHomeConfirmDialog(
+    ctx: Context,
+    homeUrl: String?,
+    visible: Boolean,
+    onDismiss: () -> Unit,
+) {
+    if (homeUrl == null) return
+    GlassDialog(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = "项目主页",
+        textString = "是否打开浏览器访问 ${homeUrl.removePrefix("https://")} ？",
+        confirmText = "打开",
+        onConfirm = {
+            runCatching {
+                ctx.startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(homeUrl),
+                    ),
+                )
+            }.onFailure {
+                Toast.makeText(
+                    ctx,
+                    "无法打开浏览器，请手动访问 ${homeUrl.removePrefix("https://")}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            onDismiss()
+        },
+        dismissText = "取消",
+        onDismiss = onDismiss,
+    )
+}
+
 /** 设置主页内容：折叠大标题 + 通用/关于两张分组卡 + 脚注。 */
 @Composable
 private fun SettingsHome(
     updateChecking: Boolean,
     onBack: () -> Unit,
+    selectedKey: String?,
     onOpenAccount: () -> Unit,
     onOpenFeature: () -> Unit,
     onOpenPersonalization: () -> Unit,
@@ -226,6 +309,7 @@ private fun SettingsHome(
                 summary = "管理账号信息",
                 icon = MiuixIcons.Symbol.ContactsCircle.toImageVector(),
                 accent = SettingsAccents.Blue,
+                selected = selectedKey == "account",
                 onClick = onOpenAccount,
             )
             SettingsMiuixRow(
@@ -233,6 +317,7 @@ private fun SettingsHome(
                 summary = "管理 APP 的部分功能与 Beta 特性",
                 icon = MiuixIcons.Symbol.Tune.toImageVector(),
                 accent = SettingsAccents.Green,
+                selected = selectedKey == "feature",
                 onClick = onOpenFeature,
             )
             SettingsMiuixRow(
@@ -240,6 +325,7 @@ private fun SettingsHome(
                 summary = "自定义壁纸与玻璃背板",
                 icon = MiuixIcons.Symbol.SystemPersonalization.toImageVector(),
                 accent = SettingsAccents.Purple,
+                selected = selectedKey == "personalization",
                 onClick = onOpenPersonalization,
             )
         }
@@ -269,6 +355,7 @@ private fun SettingsHome(
                 summary = "第三方组件、MiSans 字体与许可全文",
                 icon = MiuixIcons.Symbol.Document.toImageVector(),
                 accent = SettingsAccents.Orange,
+                selected = selectedKey == "license",
                 onClick = onOpenLicense,
             )
             SettingsMiuixRow(

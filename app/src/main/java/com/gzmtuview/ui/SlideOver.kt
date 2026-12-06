@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,18 +17,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-/** 覆盖式二级页的容器形状：滑动方向前缘（左缘）上下两个大圆角。 */
-val SlideOverShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+/**
+ * 覆盖式页面容器形状：全端统一直角（用户要求移除页面圆角——
+ * 设备圆角/预设圆角都会在覆盖页四角露出下方内容，观感割裂）。
+ */
+@Composable
+fun slideOverShape(): Shape = RectangleShape
 
 /**
- * 覆盖式二级页外壳：左缘圆角 + 页面底色 + 恒定高层级（zIndex 2），
+ * 覆盖式二级页外壳：页面底色 + 恒定高层级（zIndex 2），
  * 保证 push 进入时覆盖旧页、pop 退出时在上层滑出。
  * 必须放在捕获层内的页面组合树中（非玻璃组件，安全）。
  *
@@ -44,7 +49,7 @@ fun SlideOverShell(content: @Composable () -> Unit) {
         Modifier
             .zIndex(2f)
             .fillMaxSize()
-            .clip(SlideOverShape)
+            .clip(slideOverShape())
             .background(MaterialTheme.colorScheme.surface)
     ) {
         content()
@@ -119,13 +124,17 @@ fun <T : Any> PredictiveSlideOver(
         // 若直接以 childVisible 覆盖，搜索/设置浮层打开时内层会把外层的 true 冲成 false，
         // 父页趁隙重新注册；浮层关闭后父页不再重跑 SideEffect，底栏就一直隐藏。
         val suppressedByAncestor = LocalHostSuppressed.current
-        // 父层：常驻；子页可见期间抑制其 host 注册并左移 1/4 视差
+        // 父层：常驻；子页可见期间抑制其 host 注册并左移 1/4 视差。
+        // 外层裁剪容器：父页视差左移会超出自身边界——侧栏展开/收起让位时
+        // body 左缘与父页视差叠加，父页（如课表）会从覆盖页左侧露出闪帧。
         CompositionLocalProvider(LocalHostSuppressed provides (suppressedByAncestor || childVisible)) {
-            Box(
-                Modifier.fillMaxSize().graphicsLayer {
-                    translationX = -(1f - progress.value) * size.width / 4f
-                },
-            ) { parent() }
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        translationX = -(1f - progress.value) * size.width / 4f
+                    },
+                ) { parent() }
+            }
         }
         // 子页浮层：跟手/动画右移
         val key = lastKey

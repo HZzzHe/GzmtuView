@@ -88,13 +88,13 @@ import com.gzmtuview.data.net.ZFException
 import com.gzmtuview.ui.schedule.SchedulePageCache
 import com.gzmtuview.ui.sync.DailySync
 import com.gzmtuview.ui.ScreenScaffold
+import com.gzmtuview.ui.LocalNavRailTitleAlpha
 import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.glass.GlassPopupSelectableItem
 import com.gzmtuview.ui.glass.Haptics
-import com.gzmtuview.ui.glass.CardGlassPipeline
+import com.gzmtuview.ui.glass.PageGlassCard
 import com.gzmtuview.ui.glass.KyantMiuixBackdrop
 import com.gzmtuview.ui.glass.LayeredBackdrop
-import com.gzmtuview.ui.glass.rememberCardBlurColors
 import com.gzmtuview.ui.glass.LocalMiuixBackdrop
 import com.gzmtuview.ui.glass.LocalPageBackgroundBackdrop
 import com.gzmtuview.ui.glass.PageBackgroundBackdrop
@@ -661,6 +661,8 @@ fun ExamsScreen(
                         backdrop = barBackdrop,
                         scrollBehavior = scrollBehavior,
                         bandBrush = bandBrush,
+                        // 宽屏侧栏折叠胶囊覆盖顶栏中央：标题按 rail 进度淡出（绘制阶段读取）
+                        titleAlpha = LocalNavRailTitleAlpha.current,
                         actions = {
                             // 降级提醒：回退展示旧学期时出现，点击弹说明
                             if (activeFallback != null) {
@@ -786,7 +788,7 @@ private fun ExamTabContent(
                     item {
                         ExamCardSurface {
                             exams.forEach { e ->
-                                ExamRow(e, showCountdown, scheme)
+                                ExamRow(e, showCountdown)
                             }
                         }
                         Spacer(Modifier.height(12.dp))
@@ -802,7 +804,6 @@ private fun ExamTabContent(
 private fun ExamRow(
     e: ExamRecord,
     showCountdown: Boolean,
-    scheme: androidx.compose.material3.ColorScheme,
 ) {
     val miuix = MiuixTheme.colorScheme
     val name = if (e.kcmc.isEmpty()) "未知课程" else e.kcmc
@@ -846,7 +847,7 @@ private fun ExamRow(
                                 text,
                                 style = MiuixTheme.textStyles.footnote2,
                                 fontWeight = FontWeight.W700,
-                                color = countdownColor(scheme, start),
+                                color = countdownColor(start),
                                 maxLines = 1,
                             )
                         }
@@ -890,45 +891,21 @@ private fun ExamCardSurface(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    val radius = 20.dp
-    val shape = remember(radius) { RoundedCornerShape(radius) }
-    val pageBg = LocalPageBackgroundBackdrop.current
-    val bgBackdrop = remember(pageBg) { pageBg?.let { KyantMiuixBackdrop(it) } }
-    val glass = bgBackdrop != null && isRuntimeShaderSupported()
-    val blurColors = rememberCardBlurColors()
-    val pipeline = remember(shape, blurColors) { CardGlassPipeline(shape, blurColors) }
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (glass) {
-                    Modifier.drawBackdrop(backdrop = bgBackdrop!!, pipeline = pipeline)
-                } else {
-                    Modifier
-                },
-            ),
-        cornerRadius = radius,
-        insideMargin = PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(
-            color = if (glass) Color.Transparent else appCardBase(),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        content = content,
-    )
+    PageGlassCard(modifier = modifier, content = content)
 }
 
 
 
-/** 倒计时颜色：>7 天主题蓝；≤7 天橙；当天主题蓝；已过弱灰。 */
-private fun countdownColor(scheme: androidx.compose.material3.ColorScheme, start: LocalDateTime): Color {
-    val now = LocalDateTime.now()
-    val diff = java.time.Duration.between(now, start)
-    return when {
-        diff.isNegative -> scheme.outline
-        diff.toDays() > 7 -> scheme.primary
-        diff.toDays() >= 1 -> Color(0xFFEF6C00)
-        else -> scheme.primary
-    }
+/**
+ * 倒计时中性墨色：不借用主题蓝/警示橙，只按远近调整墨色档位——
+ * 平常与时间地点行同档（弱墨），一周内升为主墨色（与课程名同级，靠加粗强调）。
+ * 已开考的考试不出倒计时文本（[examCountdownText] 返回 null），无需弱灰档。
+ */
+@Composable
+private fun countdownColor(start: LocalDateTime): Color {
+    val miuix = MiuixTheme.colorScheme
+    val days = java.time.Duration.between(LocalDateTime.now(), start).toDays()
+    return if (days <= 7) miuix.onSurfaceContainer else miuix.onSurfaceVariantSummary
 }
 
 // ---- 成绩 Tab ----
