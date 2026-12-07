@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,13 @@ class OverflowMenuState {
     var includeSettings: Boolean = true
         private set
 
+    /**
+     * 跳页重挂计数：+1 时两个弹层以 show=false 重新组合（跳过收合动画、瞬间消失），
+     * 用完一次就停在静止态，下次打开仍能播放完整的展开动画。
+     */
+    var resetToken: Int by mutableIntStateOf(0)
+        private set
+
     /** 导出结果对话框（成功后提示分享/复制） */
     var exportResult: CsvExportResult? by mutableStateOf(null)
     /** 手动刷新确认对话框 */
@@ -70,8 +78,19 @@ class OverflowMenuState {
         open = true
     }
 
+    /** 普通收起（点外部/返回）：保留 Miuix 的收合动画。 */
     fun close() {
         open = false
+    }
+
+    /**
+     * 从菜单跳页：直接重挂弹层为静止态，跳过收合动画。
+     * 收合底与锚点替身画在外壳浮层（页面之上），若与页面进场重叠会压在新页上方；
+     * 旧版本菜单在页内子树里，会被进场页天然盖住，所以不受影响。
+     */
+    fun closeForNavigation() {
+        open = false
+        resetToken++
     }
 }
 
@@ -81,6 +100,8 @@ class OverflowMenuState {
  * - 两个入口的弹层都常驻组合（show=false 起步）：首次打开也能播放完整的
  *   "从按钮表面长出" 动画（GlassTransformPopup 若以 show=true 首次组合，
  *   updateTransition 直接取终态、动画会丢失）；
+ * - 从菜单跳页（设置/工具箱）时弹层按 resetToken 重挂回静止态：瞬间消失、
+ *   不进收合动画，避免浮层残影与页面进场重叠压在新页上方；下次打开仍能完整展开；
  * - 「学期选择」行展开 [GlassSecondaryPopup] 二级；
  * - 菜单在任意页面可用：数据一律取 [SchedulePageCache]（进程级），换学期/刷新
  *   通过版本令牌通知课表页（页面不在场时由下次进入补做）。
@@ -123,7 +144,7 @@ fun AppOverflowMenu(
                 text = "设置",
                 summaryColor = MiuixTheme.colorScheme.onSurfaceContainer,
                 onClick = {
-                    onDismiss()
+                    state.closeForNavigation()
                     onOpenSettings()
                 },
             )
@@ -169,7 +190,7 @@ fun AppOverflowMenu(
             text = "工具箱",
             summaryColor = MiuixTheme.colorScheme.onSurfaceContainer,
             onClick = {
-                onDismiss()
+                state.closeForNavigation()
                 onOpenTools()
             },
         )
@@ -184,44 +205,48 @@ fun AppOverflowMenu(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // 顶栏入口：图标与顶栏按钮本体一致
-        GlassTransformPopup(
-            show = state.open && state.anchor === topAnchor,
-            onDismissRequest = onDismiss,
-            anchor = topAnchor,
-            backdrop = backdrop,
-            anchorContent = {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    null,
-                    Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            },
-            stacked = stacked,
-            sizing = GlassPopupSizing(minWidth = 200.dp, maxWidth = 240.dp),
-            onMeasured = { primaryWidth = with(density) { it.width.toDp() } },
-            content = rows,
-        )
-        // 侧栏右上角入口：图标与 rail 按钮本体一致
-        GlassTransformPopup(
-            show = state.open && state.anchor === railAnchor,
-            onDismissRequest = onDismiss,
-            anchor = railAnchor,
-            backdrop = backdrop,
-            anchorContent = {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    null,
-                    Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            },
-            stacked = stacked,
-            sizing = GlassPopupSizing(minWidth = 200.dp, maxWidth = 240.dp),
-            onMeasured = { primaryWidth = with(density) { it.width.toDp() } },
-            content = rows,
-        )
+        // 菜单跳页时按 resetToken 重挂为静止态：弹层瞬间消失，
+        // 不与页面进场动画重叠（收合残影会压在新页上方）
+        key(state.resetToken) {
+            // 顶栏入口：图标与顶栏按钮本体一致
+            GlassTransformPopup(
+                show = state.open && state.anchor === topAnchor,
+                onDismissRequest = onDismiss,
+                anchor = topAnchor,
+                backdrop = backdrop,
+                anchorContent = {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        null,
+                        Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                },
+                stacked = stacked,
+                sizing = GlassPopupSizing(minWidth = 200.dp, maxWidth = 240.dp),
+                onMeasured = { primaryWidth = with(density) { it.width.toDp() } },
+                content = rows,
+            )
+            // 侧栏右上角入口：图标与 rail 按钮本体一致
+            GlassTransformPopup(
+                show = state.open && state.anchor === railAnchor,
+                onDismissRequest = onDismiss,
+                anchor = railAnchor,
+                backdrop = backdrop,
+                anchorContent = {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        null,
+                        Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                },
+                stacked = stacked,
+                sizing = GlassPopupSizing(minWidth = 200.dp, maxWidth = 240.dp),
+                onMeasured = { primaryWidth = with(density) { it.width.toDp() } },
+                content = rows,
+            )
+        }
         // 学期二级弹层：挂在实际使用的锚点上（随一级弹层一起收合）
         val anchor = state.anchor
         if (anchor != null) {

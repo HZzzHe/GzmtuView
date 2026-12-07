@@ -2,18 +2,6 @@
  * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
  * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
  * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
- * 触感与布局适配等）。完整许可见 third_party/AndroidLiquidGlass-LICENSE.txt。
- */
-/*
- * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
- * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
- * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
- * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
- */
-/*
- * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
- * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
- * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
  * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
  */
 package com.gzmtuview.ui.glass
@@ -45,6 +33,8 @@ class DampedDragAnimation(
     val visibilityThreshold: Float,
     val initialScale: Float,
     val pressedScale: Float,
+    /** true = 拖动期间消费指针事件，阻止外层滚动容器同时滚动（滑块用）。 */
+    val consumeDrag: Boolean = false,
     val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: DampedDragAnimation.() -> Unit,
     val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
@@ -99,6 +89,9 @@ class DampedDragAnimation(
                 release()
             }
         ) { change, dragAmount ->
+            // 首次按下（dragAmount 为 0）不消费，避免抢掉点击；一有位移就消费，
+            // 外层 Scrollable 收到已消费事件会取消自己的拖动
+            if (consumeDrag && dragAmount != Offset.Zero) change.consume()
             onDrag(size, dragAmount)
         }
     }

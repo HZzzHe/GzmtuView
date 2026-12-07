@@ -1,8 +1,14 @@
 package com.gzmtuview.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,6 +17,7 @@ import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -49,10 +56,12 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
@@ -65,13 +74,18 @@ import com.gzmtuview.ui.glass.KyantMiuixBackdrop
 import com.gzmtuview.ui.glass.LocalMiuixBackdrop
 import com.gzmtuview.ui.glass.LocalPageBackgroundBackdrop
 import com.gzmtuview.ui.glass.PageBackgroundBackdrop
+import com.gzmtuview.ui.glass.QuickWeekSwipeStep
 import com.gzmtuview.ui.glass.SyncSpinnerButton
+import com.gzmtuview.ui.glass.WeekQuickBar
+import com.gzmtuview.ui.glass.WeekQuickBarState
+import com.gzmtuview.ui.schedule.SchedulePageCache
 import com.gzmtuview.ui.sync.DailySync
 import com.gzmtuview.ui.sync.SyncPhase
 import com.gzmtuview.ui.theme.appPageBase
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
@@ -92,6 +106,7 @@ import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 /** 导航项定义（底栏共用；选中/未选中同一图标）。 */
@@ -400,7 +415,9 @@ fun AppScreen(
                 }
                 // 覆盖页（设置/工具箱）统一「不显示背景」：页面底色铺满全屏（含侧栏下），
                 // 只有内容避让（Nexio 同款）——侧栏展开/收起时露出的区域与页面同色，不突兀。
-                if (host.hideBottomBar) {
+                // 只在侧栏在场（平板形态）时铺实底：手机布局的覆盖页靠页面自身实底，
+                // 若这里按 hideBottomBar 立即盖底，覆盖页滑动进出期间壁纸会被整屏瞬隐/回弹。
+                if (host.hideBottomBar && railVisible) {
                     Box(Modifier.fillMaxSize().background(chromePageBase))
                 }
     // 顶栏已合并进页面 body（GlassTopBar 页内常驻），body 恒全屏：
@@ -598,25 +615,90 @@ fun AppScreen(
                         barInteractive = false
                     }
                 }
+                // ---- 长按底栏：玻璃胶囊原位拉长为周次快调条 ----
+                val quickWeekCount = SchedulePageCache.quickWeekCountState.intValue
+                val quickWeekStart = SchedulePageCache.quickWeekState.intValue
+                val quickWeekEnabled = barVisible && selectedIndex == 0 &&
+                    quickWeekStart > 0 && quickWeekCount > 0
+                var weekBarActive by remember { mutableStateOf(false) }
+                val weekBarState = remember { WeekQuickBarState() }
+                val weekMorph = remember { Animatable(0f) }
+                // 快调条展开/收起时，底栏按自身隐藏语汇退场/出现（缩小 + 淡出 + 模糊）
+                val navExit = remember { Animatable(0f) }
+                LaunchedEffect(weekBarActive) {
+                    navExit.animateTo(
+                        if (weekBarActive) 1f else 0f,
+                        GlassMotion.navShowHide(),
+                    )
+                }
+                // 周页全量预组合只在快调条展开期间开启；平时保持相邻页，
+                // 否则 AnimatedContent 每次切回课表都要重组所有周页（切 tab 卡顿）。
+                // 收合后延迟释放，避免收合动画期间集中销毁周页
+                LaunchedEffect(weekBarActive) {
+                    if (weekBarActive) {
+                        SchedulePageCache.quickWeekActiveState.value = true
+                    } else {
+                        delay(240)
+                        SchedulePageCache.quickWeekActiveState.value = false
+                    }
+                }
+                LaunchedEffect(weekBarActive) {
+                    if (weekBarActive) {
+                        weekMorph.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 450f))
+                    } else {
+                        weekMorph.animateTo(0f, tween(180))
+                    }
+                }
+                val quickThisWeek = remember(SchedulePageCache.weekDatesState.value) {
+                    SchedulePageCache.weekDatesState.value?.weekOf(LocalDate.now()) ?: 0
+                }
+                // 页面/底栏状态变化导致不可用时强制收回
+                LaunchedEffect(quickWeekEnabled) {
+                    if (!quickWeekEnabled) weekBarActive = false
+                }
+                if (weekBarActive) {
+                    BackHandler { weekBarActive = false }
+                }
+                // 关闭动画期间保留组合，alpha 到 0 后再离场，避免突然消失
+                val weekBarComposed by remember {
+                    derivedStateOf { weekBarActive || weekMorph.value > 0.001f }
+                }
+                // 与 GlassNavigationBar 内部同口径的底部留白（导航条/手势条 + 浮动边距），
+                // 快调条与底栏胶囊落在同一基线上
+                val density = LocalDensity.current
+                val systemBottom = with(density) {
+                    maxOf(
+                        WindowInsets.navigationBars.getBottom(this),
+                        WindowInsets.captionBar.getBottom(this),
+                    ).toDp()
+                }
+                val quickBarBottom = when {
+                    systemBottom <= 16.dp -> 20.dp
+                    systemBottom >= 28.dp -> systemBottom
+                    else -> 12.dp + systemBottom
+                }
+                // 触控板步长（px）：手指横移这段距离 = 前进/后退 1 周
+                val quickSwipeStepPx = with(density) { QuickWeekSwipeStep.toPx() }
+                // 快调条展开宽度：手机上接近全宽；平板（≥600dp）封顶为底栏实际长度，
+                // 避免整条胶囊在宽屏上拉得过长
+                val quickExpandedWidth = if (screenWidthDp >= 600) {
+                    barWidth
+                } else {
+                    (maxWidth - 32.dp).coerceAtLeast(barWidth)
+                }
+                // 快调模式：点空白处退出，并挡住页面误触
+                if (weekBarActive) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clickable(interactionSource = null, indication = null) {
+                                weekBarActive = false
+                            },
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .width(barWidth)
-                        .graphicsLayer {
-                            outsets = layerOutsets
-                            val show = showScale.value
-                            val visibility =
-                                ((show - GlassMotion.NAV_HIDE_SCALE) / (1f - GlassMotion.NAV_HIDE_SCALE))
-                                    .coerceIn(0f, 1f)
-                            scaleX = show
-                            scaleY = show
-                            alpha = visibility
-                            val blurPx = ((1f - visibility) * GlassMotion.NAV_HIDE_BLUR_DP).dp.toPx()
-                            renderEffect = if (blurPx > 0.5f) {
-                                BlurEffect(blurPx, blurPx, TileMode.Decal)
-                            } else {
-                                null
-                            }
-                        }
                         .then(
                             if (barInteractive) {
                                 Modifier
@@ -629,6 +711,72 @@ fun AppScreen(
                                         }
                                     }
                                 }
+                            },
+                        )
+                        .then(
+                            // 激活后仍保持手势节点在场：本链一旦变化会取消进行中的
+                            // 长按直拖协程（此前同指直拖失效的根因）。激活后窄条被
+                            // 快调条/遮罩盖住，不会再次命中这里
+                            if (quickWeekEnabled) {
+                                Modifier.pointerInput(Unit) {
+                                    // 长按激活后，同一根手指继续拖动也能调周
+                                    detectQuickWeekLongPress(
+                                        onActivate = {
+                                            Haptics.tap()
+                                            val count =
+                                                SchedulePageCache.quickWeekCountState.intValue
+                                            val start = SchedulePageCache.quickWeekState.intValue
+                                            weekBarState.value =
+                                                start.coerceIn(1, count).toFloat()
+                                            weekBarState.dragging = false
+                                            weekBarState.interactions = 0
+                                            weekBarState.moved = false
+                                            weekBarActive = true
+                                        },
+                                        onDrag = { dx ->
+                                            val count =
+                                                SchedulePageCache.quickWeekCountState.intValue
+                                            if (count > 1) {
+                                                val prevWeek =
+                                                    weekBarState.value.roundToInt()
+                                                val next = (
+                                                    weekBarState.value +
+                                                        dx / quickSwipeStepPx
+                                                    ).coerceIn(1f, count.toFloat())
+                                                if (next != weekBarState.value) {
+                                                    weekBarState.value = next
+                                                    weekBarState.dragging = true
+                                                    weekBarState.moved = true
+                                                    val week = next.roundToInt()
+                                                    if (week != prevWeek) {
+                                                        Haptics.tick()
+                                                        // 实时上报，课表页合并后跟周
+                                                        SchedulePageCache.quickWeekSelect
+                                                            ?.invoke(week)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onRelease = {
+                                            weekBarState.dragging = false
+                                            if (weekBarState.moved) {
+                                                weekBarState.interactions++
+                                            }
+                                            // 松手一次性提交周次：拖动期间不切页，
+                                            // 避免页面切换反复拖慢滑块
+                                            val count =
+                                                SchedulePageCache.quickWeekCountState.intValue
+                                            if (count > 0) {
+                                                SchedulePageCache.quickWeekSelect?.invoke(
+                                                    weekBarState.value.roundToInt()
+                                                        .coerceIn(1, count)
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            } else {
+                                Modifier
                             },
                         ),
                 ) {
@@ -648,7 +796,29 @@ fun AppScreen(
                         backdrop = miuixBackdrop,
                         // 入场/退场由外层驱动，避免组件内部离屏层裁掉阴影
                         visible = true,
-                        modifier = Modifier.width(barWidth),
+                        // 缩放/淡出/模糊放在视觉层内层：外层保留独立手势坐标系，
+                        // 防止退场缩放把静止手指的局部坐标漂移当成拖动
+                        modifier = Modifier
+                            .width(barWidth)
+                            .graphicsLayer {
+                                outsets = layerOutsets
+                                val show = showScale.value +
+                                    (GlassMotion.NAV_HIDE_SCALE - showScale.value) * navExit.value
+                                val visibility =
+                                    ((show - GlassMotion.NAV_HIDE_SCALE) /
+                                        (1f - GlassMotion.NAV_HIDE_SCALE))
+                                        .coerceIn(0f, 1f)
+                                scaleX = show
+                                scaleY = show
+                                alpha = visibility
+                                val blurPx =
+                                    ((1f - visibility) * GlassMotion.NAV_HIDE_BLUR_DP).dp.toPx()
+                                renderEffect = if (blurPx > 0.5f) {
+                                    BlurEffect(blurPx, blurPx, TileMode.Decal)
+                                } else {
+                                    null
+                                }
+                            },
                         // 图标/文字统一中性墨色（对齐 Nexio 底栏）：选中不靠颜色，
                         // 由玻璃指示器表达；未选中降一档透明度形成层次。
                         selectedColor = MiuixTheme.colorScheme.onSurfaceContainer,
@@ -688,6 +858,21 @@ fun AppScreen(
                         },
                     )
                 }
+                if (weekBarComposed && quickWeekCount > 0) {
+                    WeekQuickBar(
+                        weekCount = quickWeekCount,
+                        state = weekBarState,
+                        thisWeek = quickThisWeek,
+                        morph = { weekMorph.value },
+                        initialWidth = barWidth,
+                        expandedWidth = quickExpandedWidth,
+                        bottomPadding = quickBarBottom,
+                        backdrop = miuixBackdrop,
+                        onWeekCommit = { SchedulePageCache.quickWeekSelect?.invoke(it) },
+                        onClose = { weekBarActive = false },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
             } else if (railVisible && !host.hideBottomBar && !host.dialogActive &&
                 !(railHostsActions && trailingMode == BarTrailing.Search)
@@ -725,6 +910,48 @@ fun AppScreen(
             }
             // 全屏浮层（搜索等）：画在底栏之后，原生展开/收起时能挡住底栏
             fullScreenOverlay()
+        }
+    }
+}
+
+/**
+ * 底栏长按手势：在 Initial 阶段观察、不消费；超时（且未移动/抬起）即激活。
+ * 激活后同一根手指继续拖动按水平位移回调 [onDrag]，松手回调 [onRelease]；
+ * 全程消费事件，避免把底栏 tab 的点击带出来。
+ */
+private suspend fun PointerInputScope.detectQuickWeekLongPress(
+    onActivate: () -> Unit,
+    onDrag: (dx: Float) -> Unit,
+    onRelease: () -> Unit,
+) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                    ?: return@withTimeoutOrNull
+                if (!change.pressed) return@withTimeoutOrNull
+                if ((change.position - down.position).getDistance() >
+                    viewConfiguration.touchSlop
+                ) {
+                    return@withTimeoutOrNull
+                }
+            }
+        }
+        if (endedEarly == null) {
+            onActivate()
+            var lastX = down.position.x
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                change.consume()
+                if (!change.pressed) break
+                val dx = change.position.x - lastX
+                lastX = change.position.x
+                if (dx != 0f) onDrag(dx)
+            }
+            onRelease()
         }
     }
 }

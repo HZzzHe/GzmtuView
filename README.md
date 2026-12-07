@@ -6,6 +6,7 @@ Gitee 镜像：[gitee.com/HZzzHe/GzmtuView](https://gitee.com/HZzzHe/GzmtuView)�
 
 原生 Android（Kotlin + Jetpack Compose）高校课表客户端，对接正方教务系统 9.0（`jwglxt`）。
 提供课表、考试、成绩、体测、电费估算与桌面小部件，界面采用统一的液态玻璃设计。
+课表周页可长按底部玻璃栏唤出周次触控板，左右滑动快速切换周次。
 
 <table>
   <tr>

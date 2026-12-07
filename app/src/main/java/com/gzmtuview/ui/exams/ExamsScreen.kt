@@ -88,6 +88,7 @@ import com.gzmtuview.data.net.ZFException
 import com.gzmtuview.ui.schedule.SchedulePageCache
 import com.gzmtuview.ui.sync.DailySync
 import com.gzmtuview.ui.ScreenScaffold
+import com.gzmtuview.ui.LocalHostSuppressed
 import com.gzmtuview.ui.LocalNavRailTitleAlpha
 import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.glass.GlassPopupSelectableItem
@@ -541,9 +542,12 @@ fun ExamsScreen(
                     }
                 }
             }
-            // 宿主没有导航分发器时 Miuix 的预测性返回不生效，补一个普通返回
+            // 宿主没有导航分发器时 Miuix 的预测性返回不生效，补一个普通返回；
+            // 页面被切走（常驻组合但抑制注册）时不抢返回键
             if (LocalNavigationEventDispatcherOwner.current == null) {
-                BackHandler(enabled = semMenuOpen) { semMenuOpen = false }
+                BackHandler(enabled = semMenuOpen && !LocalHostSuppressed.current) {
+                    semMenuOpen = false
+                }
             }
         },
     ) {

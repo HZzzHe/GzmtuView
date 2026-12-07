@@ -1,6 +1,7 @@
 package com.gzmtuview.ui.tools.electric
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,14 +46,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -62,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.gzmtuview.data.model.DailyPoint
 import com.gzmtuview.data.model.EstimateResult
 import com.gzmtuview.data.model.estimate
@@ -78,6 +84,7 @@ import com.gzmtuview.data.net.WeatherService
 import com.gzmtuview.ui.ScreenScaffold
 import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.glass.LiquidGlassSwitch
+import com.gzmtuview.ui.glass.LocalMiuixBackdrop
 import com.gzmtuview.ui.glass.TintedGlassButton
 import com.gzmtuview.ui.settings.GroupDivider
 import com.gzmtuview.ui.settings.SettingsCard
@@ -85,11 +92,14 @@ import com.gzmtuview.ui.settings.SettingsPage
 import com.gzmtuview.ui.settings.settingsCardBase
 import com.gzmtuview.ui.settings.SettingsRow
 import com.gzmtuview.ui.settings.SettingsSectionTitle
-import com.gzmtuview.ui.tools.ToolFieldLabel
 import com.gzmtuview.ui.tools.ToolPrimaryButton
-import com.gzmtuview.ui.tools.ToolSegmentedChoice
-import com.gzmtuview.ui.wallpaper.Wallpaper
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import java.time.LocalDate
 import java.time.format.TextStyle as WdTextStyle
 import java.util.Locale
@@ -124,6 +134,13 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
     var result by remember { mutableStateOf<EstimateResult?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showRangePicker by remember { mutableStateOf(false) }
+    // 宿舍类别 / 生活习惯下拉：锚点记行与值，弹层挂主窗口 overlay 槽
+    var showDormMenu by remember { mutableStateOf(false) }
+    val dormAnchor = rememberGlassPopupAnchor()
+    var dormRowBounds by remember { mutableStateOf(Rect.Zero) }
+    var showStyleMenu by remember { mutableStateOf(false) }
+    val styleAnchor = rememberGlassPopupAnchor()
+    var styleRowBounds by remember { mutableStateOf(Rect.Zero) }
 
     // 预加载 bundled 历史数据 + 本地缓存（一次性）
     LaunchedEffect(Unit) {
@@ -175,21 +192,65 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
         hideBottomBar = true,
         // 区间选择对话框必须挂在主窗口浮层槽（Popup 子窗口内玻璃采样坐标会错位）
         overlay = {
-            RangePickerDialog(
-                visible = showRangePicker,
-                initialStart = rangeStart,
-                initialEnd = rangeEnd,
-                onDismiss = { showRangePicker = false },
-                onConfirm = { s, e ->
-                    rangeStart = s
-                    rangeEnd = e
-                    showRangePicker = false
-                },
-            )
+            Box(Modifier.fillMaxSize()) {
+                RangePickerDialog(
+                    visible = showRangePicker,
+                    initialStart = rangeStart,
+                    initialEnd = rangeEnd,
+                    onDismiss = { showRangePicker = false },
+                    onConfirm = { s, e ->
+                        rangeStart = s
+                        rangeEnd = e
+                        showRangePicker = false
+                    },
+                )
+                GlassDropdownPopup(
+                    show = showDormMenu,
+                    onDismissRequest = { showDormMenu = false },
+                    anchorBounds = dormRowBounds,
+                    backdrop = LocalMiuixBackdrop.current,
+                    anchor = dormAnchor,
+                ) {
+                    listOf("男生宿舍", "女生宿舍").forEach { label ->
+                        GlassPopupItem(
+                            text = label,
+                            selected = (label == "男生宿舍") == isMale,
+                            onClick = {
+                                isMale = label == "男生宿舍"
+                                showDormMenu = false
+                            },
+                        )
+                    }
+                }
+                GlassDropdownPopup(
+                    show = showStyleMenu,
+                    onDismissRequest = { showStyleMenu = false },
+                    anchorBounds = styleRowBounds,
+                    backdrop = LocalMiuixBackdrop.current,
+                    anchor = styleAnchor,
+                ) {
+                    kStyleFactor.keys.forEach { name ->
+                        GlassPopupItem(
+                            text = name,
+                            selected = style == name,
+                            onClick = {
+                                style = name
+                                showStyleMenu = false
+                            },
+                        )
+                    }
+                }
+                // 宿主没有 NavigationEvent 分发器时 Miuix 的返回处理不生效，补普通返回
+                if (LocalNavigationEventDispatcherOwner.current == null) {
+                    BackHandler(enabled = showDormMenu || showStyleMenu) {
+                        showDormMenu = false
+                        showStyleMenu = false
+                    }
+                }
+            }
         },
     ) {
         SettingsPage(title = "电费估算", onBack = onBack) {
-            val scheme = MaterialTheme.colorScheme
             Spacer(Modifier.height(8.dp))
 
             // ---- 估算区间 ----
@@ -214,15 +275,22 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
             // ---- 宿舍模型 ----
             SettingsSectionTitle("宿舍模型")
             SettingsCard {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    ToolFieldLabel("宿舍类别")
-                    Spacer(Modifier.height(9.dp))
-                    ToolSegmentedChoice(
-                        options = listOf("男生宿舍", "女生宿舍"),
-                        selectedIndex = if (isMale) 0 else 1,
-                        onSelect = { isMale = it == 0 },
-                    )
-                }
+                // 宿舍类别 / 生活习惯：点行展开下拉，行尾当前值随锚点淡出
+                SettingsRow(
+                    title = "宿舍类别",
+                    showChevron = false,
+                    modifier = Modifier
+                        .glassPopupAnchorRow(dormAnchor)
+                        .onGloballyPositioned { dormRowBounds = it.boundsInWindow() },
+                    onClick = { showDormMenu = true },
+                    trailing = {
+                        DropdownValueTrailing(
+                            text = if (isMale) "男生宿舍" else "女生宿舍",
+                            expanded = showDormMenu,
+                            anchor = dormAnchor,
+                        )
+                    },
+                )
                 GroupDivider()
                 SettingsRow(
                     title = "顶楼宿舍",
@@ -244,15 +312,21 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                     },
                 )
                 GroupDivider()
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    ToolFieldLabel("生活习惯")
-                    Spacer(Modifier.height(9.dp))
-                    ToolSegmentedChoice(
-                        options = kStyleFactor.keys.toList(),
-                        selectedIndex = kStyleFactor.keys.indexOf(style).coerceAtLeast(0),
-                        onSelect = { style = kStyleFactor.keys.elementAt(it) },
-                    )
-                }
+                SettingsRow(
+                    title = "生活习惯",
+                    showChevron = false,
+                    modifier = Modifier
+                        .glassPopupAnchorRow(styleAnchor)
+                        .onGloballyPositioned { styleRowBounds = it.boundsInWindow() },
+                    onClick = { showStyleMenu = true },
+                    trailing = {
+                        DropdownValueTrailing(
+                            text = style,
+                            expanded = showStyleMenu,
+                            anchor = styleAnchor,
+                        )
+                    },
+                )
                 if (model.estimated) {
                     GroupDivider()
                     Row(
@@ -309,33 +383,42 @@ fun ElectricFeeScreen(onBack: () -> Unit) {
                 )
             }
 
-            // ---- 脚注 ----
-            Spacer(Modifier.height(26.dp))
-            HorizontalDivider(
-                Modifier.padding(horizontal = 28.dp),
-                thickness = 0.6.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Spacer(Modifier.height(14.dp))
-            Column(Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
-                NoteText("温度数据由 Open-Meteo 提供（CC-BY 4.0）", scheme)
-                NoteText(
-                    "Open-Meteo 对 IP 存在访问限额，建议尽量在非校园网环境下估算，并避免频繁估算。",
-                    scheme,
-                )
-                NoteText(
-                    "估算结果仅供参考，以实际使用为准；\n" +
-                        "建议空调使用较多时再进行估算（本工具主要估算空调用电，天冷时节精度较低）。",
-                    scheme,
-                )
-                NoteText(
-                    "该电费估算仅支持计算新空调",
-                    scheme,
-                    color = Color(0xFFE65100),
-                    bold = true,
-                )
-                NoteText("当前计算模型版本：v26.26.37", scheme)
+            // ---- 说明 ----
+            Spacer(Modifier.height(24.dp))
+            SettingsSectionTitle("说明")
+            SettingsCard {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NoteBullet("温度数据由 Open-Meteo 提供（CC-BY 4.0）。")
+                    NoteBullet("Open-Meteo 对 IP 存在访问限额，建议尽量在非校园网环境下估算，并避免频繁估算。")
+                    NoteBullet("估算结果仅供参考，以实际使用为准；主要估算空调用电，天冷时节精度较低。")
+                }
+                GroupDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.WarningAmber, null, Modifier.size(16.dp),
+                        tint = OrangeDark,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "该电费估算仅支持计算新空调",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OrangeDark,
+                    )
+                }
             }
+            Text(
+                "当前计算模型版本：v26.26.37",
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.outline,
+            )
         }
     }
 }
@@ -688,21 +771,53 @@ private fun DateChip(role: String, date: LocalDate?) {
 
 // ---- 说明文字 ----
 
+/** 说明卡里的圆点条目：点与首行文字对齐，长文案自动换行。 */
 @Composable
-private fun NoteText(
+private fun NoteBullet(text: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .padding(top = 7.dp)
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text,
+            modifier = Modifier.weight(1f),
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 下拉行行尾：当前值 + 箭头，展开时值随锚点淡出、箭头转向下。 */
+@Composable
+private fun DropdownValueTrailing(
     text: String,
-    scheme: androidx.compose.material3.ColorScheme,
-    color: Color = Wallpaper.adaptiveInk(scheme.outline, variant = true),
-    bold: Boolean = false,
+    expanded: Boolean,
+    anchor: GlassPopupAnchor,
 ) {
-    Text(
-        text,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        fontSize = 10.sp,
-        color = color,
-        fontWeight = if (bold) FontWeight.W600 else null,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-    )
+    // 值+箭头整行交给锚点：展开时一起淡出，并作为弹层收拢端点
+    Row(
+        modifier = Modifier.glassPopupAnchorValue(anchor),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(2.dp))
+        Icon(
+            Icons.Outlined.ChevronRight,
+            null,
+            Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+        )
+    }
 }
 
 // ---- 结果视图（统计 + 双轴图表） ----

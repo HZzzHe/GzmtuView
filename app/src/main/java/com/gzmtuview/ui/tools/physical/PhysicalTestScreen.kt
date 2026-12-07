@@ -58,29 +58,29 @@ import com.gzmtuview.ui.settings.SettingsPage
 import com.gzmtuview.ui.settings.SettingsRow
 import com.gzmtuview.ui.settings.SettingsSectionTitle
 import com.gzmtuview.ui.settings.settingsCardBase
-import com.gzmtuview.ui.tools.ToolFieldLabel
-import com.gzmtuview.ui.tools.ToolSegmentedChoice
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 
 private val Orange = Color(0xFFFF9800)
-private val AccentBlue = Color(0xFF3A8DCC)
-private val AccentPink = Color(0xFFE86A9E)
 
 /**
  * 体测成绩计算：实时评分，总分 <50 橙色提醒。对齐 Flutter PhysicalTestPage。
  * 与设置族/工具箱统一：折叠玻璃顶栏（[SettingsPage]，恒实底不显示壁纸）+
- * 分组卡输入行；性别用新版分段选择（[ToolSegmentedChoice]）。
- * 年级选择用 Miuix [GlassDropdownPopup]（值对齐展开 + 选中勾）。
+ * 分组卡输入行；性别与年级都用 Miuix [GlassDropdownPopup]
+ * （值对齐展开 + 选中勾）。
  */
 @Composable
 fun PhysicalTestScreen(onBack: () -> Unit) {
     var gender by remember { mutableStateOf(TestGender.MALE) }
     var grade by remember { mutableStateOf(TestGrade.JUNIOR_SENIOR) }
-    // 年级下拉：锚点记行与值，弹层挂主窗口 overlay 槽（玻璃节点必须在捕获层之外）
+    // 性别/年级下拉：锚点记行与值，弹层挂主窗口 overlay 槽（玻璃节点必须在捕获层之外）
+    var showGenderMenu by remember { mutableStateOf(false) }
+    val genderAnchor = rememberGlassPopupAnchor()
+    var genderRowBounds by remember { mutableStateOf(Rect.Zero) }
     var showGradeMenu by remember { mutableStateOf(false) }
     val gradeAnchor = rememberGlassPopupAnchor()
     var gradeRowBounds by remember { mutableStateOf(Rect.Zero) }
@@ -124,6 +124,24 @@ fun PhysicalTestScreen(onBack: () -> Unit) {
         overlay = {
             Box(Modifier.fillMaxSize()) {
                 GlassDropdownPopup(
+                    show = showGenderMenu,
+                    onDismissRequest = { showGenderMenu = false },
+                    anchorBounds = genderRowBounds,
+                    backdrop = LocalMiuixBackdrop.current,
+                    anchor = genderAnchor,
+                ) {
+                    listOf(TestGender.MALE, TestGender.FEMALE).forEach { g ->
+                        GlassPopupItem(
+                            text = if (g == TestGender.MALE) "男" else "女",
+                            selected = gender == g,
+                            onClick = {
+                                gender = g
+                                showGenderMenu = false
+                            },
+                        )
+                    }
+                }
+                GlassDropdownPopup(
                     show = showGradeMenu,
                     onDismissRequest = { showGradeMenu = false },
                     anchorBounds = gradeRowBounds,
@@ -143,7 +161,10 @@ fun PhysicalTestScreen(onBack: () -> Unit) {
                 }
                 // 宿主没有 NavigationEvent 分发器时 Miuix 的返回处理不生效，补一个普通返回
                 if (LocalNavigationEventDispatcherOwner.current == null) {
-                    BackHandler(enabled = showGradeMenu) { showGradeMenu = false }
+                    BackHandler(enabled = showGenderMenu || showGradeMenu) {
+                        showGenderMenu = false
+                        showGradeMenu = false
+                    }
                 }
             }
         },
@@ -154,21 +175,22 @@ fun PhysicalTestScreen(onBack: () -> Unit) {
             // ---- 受测者 ----
             SettingsSectionTitle("受测者")
             SettingsCard {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    ToolFieldLabel("性别")
-                    Spacer(Modifier.height(9.dp))
-                    // 男=航海蓝 / 女=玫粉：分段控件的选中块取对应色
-                    ToolSegmentedChoice(
-                        options = listOf("男", "女"),
-                        selectedIndex = if (gender == TestGender.MALE) 0 else 1,
-                        onSelect = {
-                            gender = if (it == 0) TestGender.MALE else TestGender.FEMALE
-                        },
-                        accent = if (gender == TestGender.MALE) AccentBlue else AccentPink,
-                    )
-                }
+                // 性别与年级同一交互：点行展开、值对齐、弹层选中勾
+                SettingsRow(
+                    title = "性别",
+                    showChevron = false,
+                    modifier = Modifier
+                        .glassPopupAnchorRow(genderAnchor)
+                        .onGloballyPositioned { genderRowBounds = it.boundsInWindow() },
+                    onClick = { showGenderMenu = true },
+                    trailing = {
+                        DropdownValueTrailing(
+                            text = if (gender == TestGender.MALE) "男" else "女",
+                            expanded = showGenderMenu,
+                            anchor = genderAnchor,
+                        )
+                    },
+                )
                 GroupDivider()
                 // 年级：Miuix 下拉偏好行的交互（点行展开、值对齐、选中勾），
                 // 展开期间行尾当前值由锚点淡出，箭头翻向下方
@@ -180,22 +202,11 @@ fun PhysicalTestScreen(onBack: () -> Unit) {
                         .onGloballyPositioned { gradeRowBounds = it.boundsInWindow() },
                     onClick = { showGradeMenu = true },
                     trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                gradeLabel(grade),
-                                modifier = Modifier.glassPopupAnchorValue(gradeAnchor),
-                                fontSize = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(2.dp))
-                            Icon(
-                                Icons.Outlined.ChevronRight,
-                                null,
-                                Modifier.size(18.dp)
-                                    .rotate(if (showGradeMenu) 90f else 0f),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                            )
-                        }
+                        DropdownValueTrailing(
+                            text = gradeLabel(grade),
+                            expanded = showGradeMenu,
+                            anchor = gradeAnchor,
+                        )
                     },
                 )
             }
@@ -247,6 +258,33 @@ fun PhysicalTestScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** 下拉行行尾：当前值 + 箭头，展开时值随锚点淡出、箭头转向下。 */
+@Composable
+private fun DropdownValueTrailing(
+    text: String,
+    expanded: Boolean,
+    anchor: GlassPopupAnchor,
+) {
+    // 值+箭头整行交给锚点：展开时一起淡出，并作为弹层收拢端点
+    Row(
+        modifier = Modifier.glassPopupAnchorValue(anchor),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(2.dp))
+        Icon(
+            Icons.Outlined.ChevronRight,
+            null,
+            Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+        )
     }
 }
 

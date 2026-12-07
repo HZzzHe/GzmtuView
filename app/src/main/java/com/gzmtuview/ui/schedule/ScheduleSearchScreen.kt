@@ -105,8 +105,6 @@ private val GradeGreen = Color(0xFF34B87A)
 private enum class SearchCategory(val label: String) {
     ALL("全部"),
     COURSE("课程"),
-    ROOM("教室"),
-    EXAM("考试"),
     TEACHER("教师"),
 }
 
@@ -799,42 +797,27 @@ private fun meetingText(c: Course): String {
 }
 
 private fun CourseHit.matches(q: String, category: SearchCategory): Boolean {
-    if (q.isEmpty()) return category != SearchCategory.EXAM
+    // 分类只保留 全部/课程/教师：教室与考试不再单独成 Tab，仍可在「全部」中搜索
+    if (q.isEmpty()) return true
     return when (category) {
         SearchCategory.ALL -> name.contains(q, true) ||
             teacher.contains(q, true) ||
             className.contains(q, true) ||
             meetings.any { it.location.contains(q, true) || it.campus.contains(q, true) }
         SearchCategory.COURSE -> name.contains(q, true) || className.contains(q, true)
-        SearchCategory.ROOM -> meetings.any {
-            it.location.contains(q, true) || it.campus.contains(q, true)
-        }
-        SearchCategory.EXAM -> false
         SearchCategory.TEACHER -> teacher.contains(q, true)
     }
 }
 
 private fun ExamHit.matches(q: String, category: SearchCategory): Boolean {
-    if (q.isEmpty()) {
-        return category == SearchCategory.ALL ||
-            category == SearchCategory.ROOM ||
-            category == SearchCategory.EXAM
-    }
-    return when (category) {
-        SearchCategory.ALL, SearchCategory.EXAM -> {
-            exam.kcmc.contains(q, true) ||
-                exam.ksmc.contains(q, true) ||
-                exam.cdmc.contains(q, true) ||
-                exam.jxlmc.contains(q, true) ||
-                exam.xqmc.contains(q, true)
-        }
-        SearchCategory.ROOM -> {
-            exam.cdmc.contains(q, true) ||
-                exam.jxlmc.contains(q, true) ||
-                exam.xqmc.contains(q, true)
-        }
-        SearchCategory.COURSE, SearchCategory.TEACHER -> false
-    }
+    // 考试只在「全部」分类出现（含考场/学院/校区检索）
+    if (category != SearchCategory.ALL) return false
+    if (q.isEmpty()) return true
+    return exam.kcmc.contains(q, true) ||
+        exam.ksmc.contains(q, true) ||
+        exam.cdmc.contains(q, true) ||
+        exam.jxlmc.contains(q, true) ||
+        exam.xqmc.contains(q, true)
 }
 
 private fun GradeRecord.hasScore(): Boolean {

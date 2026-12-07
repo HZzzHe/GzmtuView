@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +59,7 @@ import com.gzmtuview.data.color.ensureCourseColorIndex
 import com.gzmtuview.data.model.skipKey
 import com.gzmtuview.ui.glass.GlassTopBar
 import com.gzmtuview.ui.glass.LocalAppBackdrop
+import com.gzmtuview.ui.glass.LocalDialogBackdrop
 import com.gzmtuview.ui.glass.LocalPageBackgroundBackdrop
 import com.gzmtuview.ui.glass.LocalTopBarTitleAlphaValue
 import com.gzmtuview.ui.glass.KyantMiuixBackdrop
@@ -90,7 +90,9 @@ import com.gzmtuview.ui.glass.Haptics
 import com.gzmtuview.ui.glass.LiquidSlider
 import com.gzmtuview.ui.theme.schedulePageBase
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -126,6 +128,13 @@ internal object SchedulePageCache {
     val refreshVersionState = mutableIntStateOf(0)
     var refreshVersionConsumed: Int = 0
 
+    /** 底栏长按快调周次：课表页到场时注册（0 = 不可用/「全部」页） */
+    val quickWeekState = mutableIntStateOf(0)
+    val quickWeekCountState = mutableIntStateOf(0)
+    var quickWeekSelect: ((Int) -> Unit)? = null
+    /** 快调条是否展开：仅此期间全量预组合周页，避免拖累主 tab 切换 */
+    val quickWeekActiveState = mutableStateOf(false)
+
     /** 登出时清空（下个会话重新加载） */
     fun reset() {
         semestersState.value = emptyList()
@@ -136,6 +145,10 @@ internal object SchedulePageCache {
         courseColorIndexState.value = null
         errorState.value = null
         fallbackNoticeState.value = false
+        quickWeekState.intValue = 0
+        quickWeekCountState.intValue = 0
+        quickWeekSelect = null
+        quickWeekActiveState.value = false
         loadedState.value = false
         loadingState.value = true
     }
@@ -200,6 +213,8 @@ fun ScheduleScreen(
     val fallbackNotice by SchedulePageCache.fallbackNoticeState
 
     val weekCount = weekDates?.weekCount ?: 20
+    // 快调条展开时才全量预组合周页（切换 tab 时不背这份组合成本）
+    val quickWeekActive by SchedulePageCache.quickWeekActiveState
     val pagerState = rememberPagerState(pageCount = { weekCount + 1 }, initialPage = 1)
     val currentPage = pagerState.currentPage // 0=全部，1..N=周
     val thisWeek = weekDates?.weekOf(LocalDate.now())?.coerceIn(1, weekCount)
@@ -221,6 +236,31 @@ fun ScheduleScreen(
     LaunchedEffect(weekDates) {
         val wd = weekDates ?: return@LaunchedEffect
         pagerState.scrollToPage(wd.weekOf(LocalDate.now()))
+    }
+
+    // 底栏长按快调周次：把当前周/总周数与翻页入口交给外壳底栏；
+    // 「全部」页不给快调（0 = 不可用），避免长按后无位移却跳出全部页
+    LaunchedEffect(currentPage, weekCount) {
+        SchedulePageCache.quickWeekState.intValue =
+            if (currentPage in 1..weekCount) currentPage else 0
+    }
+    // 快调翻页走合并管道：拖动侧可能每帧上报周次，这里每 ~16ms（一帧）
+// 真正 scrollToPage 一次；周页已全量预组合，换页几乎没有组合成本
+    val quickWeekCommits = remember { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(pagerState, weekCount) {
+        for (target in quickWeekCommits) {
+            pagerState.scrollToPage(target.coerceIn(1, weekCount))
+            delay(16)
+        }
+    }
+    DisposableEffect(pagerState, weekCount, quickWeekCommits) {
+        SchedulePageCache.quickWeekCountState.intValue = weekCount
+        SchedulePageCache.quickWeekSelect = { w -> quickWeekCommits.trySend(w) }
+        onDispose {
+            SchedulePageCache.quickWeekSelect = null
+            SchedulePageCache.quickWeekCountState.intValue = 0
+            SchedulePageCache.quickWeekState.intValue = 0
+        }
     }
 
     // 打开对话框时把当前值同步为暂存初值（周次跳转：全部页归到第 1 周）
@@ -469,7 +509,8 @@ fun ScheduleScreen(
                     color = caption,
                 )
                 Spacer(Modifier.height(16.dp))
-                // 折射整页捕获层：滑块按住时能看到真实课表网格（与壁纸一起被透镜扭曲）
+                // 采样对话框面板底色（GlassDialog 提供的纯色折射源）：
+                // 滑块只折射对话框自身背景，不再透出下方课卡颜色
                 LiquidSlider(
                     value = { pendingWeekF },
                     onValueChange = { v ->
@@ -481,9 +522,7 @@ fun ScheduleScreen(
                     },
                     valueRange = 1f..weekCount.toFloat(),
                     visibilityThreshold = 0.01f,
-                    backdrop = LocalAppBackdrop.current,
-                    // 与 GlassDialog 面板同档模糊：卡片可被折射，但保持对话框里的模糊观感
-                    backdropBlur = if (isSystemInDarkTheme()) 8.dp else 16.dp,
+                    backdrop = LocalDialogBackdrop.current ?: LocalAppBackdrop.current,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp),
@@ -670,6 +709,9 @@ fun ScheduleScreen(
                             Box(Modifier.fillMaxSize()) {
                                 HorizontalPager(
                                     state = pagerState,
+                                    // 快调条展开时全量预组合所有周页（拖动换页零组合成本）；
+                                    // 平时只组合相邻页，避免切 tab 回来时重组 20 个周页
+                                    beyondViewportPageCount = if (quickWeekActive) weekCount else 1,
                                     modifier = Modifier.fillMaxSize(),
                                 ) { page ->
                                     if (page == 0) {

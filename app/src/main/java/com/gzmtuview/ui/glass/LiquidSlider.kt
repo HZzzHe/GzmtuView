@@ -2,18 +2,6 @@
  * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
  * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
  * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
- * 触感与布局适配等）。完整许可见 third_party/AndroidLiquidGlass-LICENSE.txt。
- */
-/*
- * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
- * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
- * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
- * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
- */
-/*
- * 派生自 AndroidLiquidGlass 的 catalog 组件/工具
- * （https://github.com/Kyant0/AndroidLiquidGlass），Copyright 2025 Kyant，
- * 以 Apache License 2.0 授权。本文件已按本项目需要修改（包名、主题取色、
  * 触感与布局适配等）。完整许可见 UI/AndroidLiquidGlass-2.0.1/LICENSE。
  */
 package com.gzmtuview.ui.glass
@@ -79,9 +67,10 @@ import kotlinx.coroutines.flow.collectLatest
  *
  * @param value          当前值（每帧读取驱动滑块位置）
  * @param valueRange     取值区间
- * @param backdrop       滑块折射的背景；对话框内传 [LocalAppBackdrop].current
+ * @param backdrop       滑块折射的背景；对话框内传 [LocalDialogBackdrop]（对话框面板底色）
  * @param backdropBlur   把折射源预渲染成与所在对话框面板同档的模糊画面；
  *                       模糊只发生在滑块采样的背景上，滑块自身的玻璃边缘/高光仍清晰
+ * @param interactive    false = 仅作进度展示：不响应点击/拖动，按压动画也不触发
  */
 @Composable
 fun LiquidSlider(
@@ -91,6 +80,7 @@ fun LiquidSlider(
     visibilityThreshold: Float,
     backdrop: Backdrop,
     backdropBlur: Dp = 0.dp,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val isLightTheme = !isSystemInDarkTheme()
@@ -140,6 +130,8 @@ fun LiquidSlider(
                 visibilityThreshold = visibilityThreshold,
                 initialScale = 1f,
                 pressedScale = 1.5f,
+                // 拖住滑块时消费手势：外层页面/对话框正文的纵向滚动不能同时生效
+                consumeDrag = true,
                 onDragStarted = {},
                 onDragStopped = {
                     if (didDrag) {
@@ -172,17 +164,24 @@ fun LiquidSlider(
                 Modifier
                     .clip(Capsule())
                     .background(trackColor)
-                    .pointerInput(animationScope) {
-                        detectTapGestures { position ->
-                            val delta = (valueRange.endInclusive - valueRange.start) * (position.x / trackWidth)
-                            val targetValue =
-                                (if (isLtr) valueRange.start + delta
-                                else valueRange.endInclusive - delta)
-                                    .coerceIn(valueRange)
-                            dampedDragAnimation.animateToValue(targetValue)
-                            onValueChange(targetValue)
-                        }
-                    }
+                    .then(
+                        if (interactive) {
+                            Modifier.pointerInput(animationScope) {
+                                detectTapGestures { position ->
+                                    val delta = (valueRange.endInclusive - valueRange.start) *
+                                        (position.x / trackWidth)
+                                    val targetValue =
+                                        (if (isLtr) valueRange.start + delta
+                                        else valueRange.endInclusive - delta)
+                                            .coerceIn(valueRange)
+                                    dampedDragAnimation.animateToValue(targetValue)
+                                    onValueChange(targetValue)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .height(6f.dp)
                     .fillMaxWidth()
             )
@@ -209,7 +208,7 @@ fun LiquidSlider(
                         (-size.width / 2f + trackWidth * dampedDragAnimation.progress)
                             .fastCoerceIn(-size.width / 4f, trackWidth - size.width * 3f / 4f) * if (isLtr) 1f else -1f
                 }
-                .then(dampedDragAnimation.modifier)
+                .then(if (interactive) dampedDragAnimation.modifier else Modifier)
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(
                         sampledBackdrop,

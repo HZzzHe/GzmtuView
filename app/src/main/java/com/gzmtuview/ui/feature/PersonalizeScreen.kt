@@ -270,10 +270,13 @@ fun PersonalizeScreen(
                         .glassPopupAnchorRow(themeAnchor)
                         .onGloballyPositioned { themeRowBounds = it.boundsInWindow() },
                     endActions = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 值+箭头整行交给锚点：展开时一起淡出，并作为弹层收拢端点
+                        Row(
+                            modifier = Modifier.glassPopupAnchorValue(themeAnchor),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 themeModeLabel(themeMode),
-                                modifier = Modifier.glassPopupAnchorValue(themeAnchor),
                                 fontSize = MiuixTheme.textStyles.body2.fontSize,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantActions,
                             )

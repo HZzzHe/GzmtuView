@@ -52,15 +52,16 @@ internal data class CardGlassPipeline(
  * 页面长卡（考试/成绩/搜索结果）：卡面透明，对「只有背景」的采样源
  * （[LocalPageBackgroundBackdrop]：页面底色 + 壁纸 + 压暗）做磨砂 —— 圆角内
  * 重度模糊 + 颜色混合层；着色器不可用时退回不透明实色卡。
- * [onClick] 非空时按 Miuix Card 的可点击卡处理（按压反馈）。
+ * [onClick] 非空时仍可点击，但不做按压缩放（成绩/搜索卡片面积大，内凹观感突兀，
+ * 用户要求整体去掉按压反馈）。
  */
 @Composable
 internal fun PageGlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 20.dp,
     onClick: (() -> Unit)? = null,
-    pressFeedbackType: PressFeedbackType = PressFeedbackType.Sink,
-    showIndication: Boolean = true,
+    pressFeedbackType: PressFeedbackType = PressFeedbackType.None,
+    showIndication: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
