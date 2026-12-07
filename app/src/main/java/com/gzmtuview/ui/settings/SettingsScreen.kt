@@ -76,7 +76,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 版本号（与原生工程发布版本一致）。 */
-const val kAppVersion = "v0.2.1"
+const val kAppVersion = "v0.2.2"
 
 /**
  * 页面基色（对照第三方设置页截图）：浅色为中性灰、深色为深灰，
