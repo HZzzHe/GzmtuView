@@ -13,13 +13,13 @@ Gitee 镜像：[gitee.com/HZzzHe/GzmtuView](https://gitee.com/HZzzHe/GzmtuView)�
     <td width="25%"><img src="UI/img/schedule-week.png" alt="课表周视图"></td>
     <td width="25%"><img src="UI/img/exams.png" alt="考试时间"></td>
     <td width="25%"><img src="UI/img/grades.png" alt="成绩"></td>
-    <td width="25%"><img src="UI/img/course-detail.png" alt="课程详情"></td>
+    <td width="25%"><img src="UI/img/search.png" alt="搜索"></td>
   </tr>
   <tr>
     <td align="center">课表周视图<br>节假日调休重排：放假日置灰，补班日按被调走日期排课</td>
-    <td align="center">考试<br>倒计时、场次、地点与座位号</td>
+    <td align="center">考试<br>倒计时、考试时间与校区地点</td>
     <td align="center">成绩<br>总学分与学分加权平均绩点</td>
-    <td align="center">课程详情<br>背板折射的磨砂玻璃对话框</td>
+    <td align="center">搜索<br>课程、教师与成绩一页聚合检索</td>
   </tr>
 </table>
 
