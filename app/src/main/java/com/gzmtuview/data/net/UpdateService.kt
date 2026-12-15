@@ -16,6 +16,9 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+/** 提供 Release 的来源：更新检查 Gitee 优先、GitHub 兜底。 */
+enum class ReleaseSource { GITEE, GITHUB }
+
 /** GitHub Release 最新版本信息。 */
 data class ReleaseInfo(
     val tagName: String,
@@ -28,6 +31,8 @@ data class ReleaseInfo(
     val apkApiUrl: String?,
     val apkName: String?,
     val apkSize: Long,
+    /** 本条信息实际来自哪个源（更新进度文案按它显示 Gitee/GitHub） */
+    val source: ReleaseSource,
 )
 
 /**
@@ -47,9 +52,15 @@ object UpdateService {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    /** 拉取最新 Release：Gitee 镜像优先（若配置），GitHub 兜底；失败返回 null。 */
-    suspend fun fetchLatest(): ReleaseInfo? =
-        fetchGitee(ProjectRepo.giteeLatestReleaseApi) ?: fetchGithub(ProjectRepo.latestReleaseApi)
+    /** 拉取最新 Release：按 [primary] 指定的源优先，另一源兜底；失败返回 null。 */
+    suspend fun fetchLatest(primary: ReleaseSource = ReleaseSource.GITEE): ReleaseInfo? =
+        if (primary == ReleaseSource.GITEE) {
+            fetchGitee(ProjectRepo.giteeLatestReleaseApi)
+                ?: fetchGithub(ProjectRepo.latestReleaseApi)
+        } else {
+            fetchGithub(ProjectRepo.latestReleaseApi)
+                ?: fetchGitee(ProjectRepo.giteeLatestReleaseApi)
+        }
 
     /** Gitee Release：附件为直链（无 api 资产地址与文件大小）。 */
     private suspend fun fetchGitee(apiUrl: String?): ReleaseInfo? = withContext(Dispatchers.IO) {
@@ -82,6 +93,7 @@ object UpdateService {
                     apkApiUrl = null,
                     apkName = apk?.optString("name")?.takeIf { it.isNotEmpty() },
                     apkSize = 0L,
+                    source = ReleaseSource.GITEE,
                 )
             }
         } catch (_: Exception) {
@@ -122,6 +134,7 @@ object UpdateService {
                     apkApiUrl = apk?.optString("url")?.takeIf { it.isNotEmpty() },
                     apkName = apk?.optString("name")?.takeIf { it.isNotEmpty() },
                     apkSize = apk?.optLong("size") ?: 0L,
+                    source = ReleaseSource.GITHUB,
                 )
             }
         } catch (_: Exception) {

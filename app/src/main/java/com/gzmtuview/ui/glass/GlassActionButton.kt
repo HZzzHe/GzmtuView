@@ -63,6 +63,8 @@ fun GlassActionButton(
     /** 着色（Hue + 覆盖），留空时取 colorScheme.primary */
     tint: Color = Color.Unspecified,
     height: Dp = 52.dp,
+    /** 收起态：只留圆形按钮（隐藏文字、去掉横向内边距），配合外部宽度动画使用 */
+    compact: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val activeTint = if (tint.isSpecified) tint else scheme.primary
@@ -128,7 +130,7 @@ fun GlassActionButton(
             .then(if (enabled) interactiveHighlight.modifier else Modifier)
             .then(if (enabled) interactiveHighlight.gestureModifier else Modifier)
             .height(height)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = if (compact) 0.dp else 20.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -138,10 +140,15 @@ fun GlassActionButton(
                 strokeWidth = 2.2.dp,
                 color = labelColor,
             )
-            Spacer(Modifier.width(6.dp))
-        } else if (icon != null) {
-            Icon(icon, null, Modifier.size(19.dp), tint = labelColor)
+            if (!compact) {
+                Spacer(Modifier.width(6.dp))
+                Text(label, fontSize = 16.sp, fontWeight = FontWeight.W600, color = labelColor)
+            }
+        } else {
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(19.dp), tint = labelColor)
+            }
+            Text(label, fontSize = 16.sp, fontWeight = FontWeight.W600, color = labelColor)
         }
-        Text(label, fontSize = 16.sp, fontWeight = FontWeight.W600, color = labelColor)
     }
 }

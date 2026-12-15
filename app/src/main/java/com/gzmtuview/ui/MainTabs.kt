@@ -27,6 +27,7 @@ import com.gzmtuview.ui.schedule.ScheduleSearchScreen
 import com.gzmtuview.ui.settings.SettingsScreen
 import com.gzmtuview.ui.tools.ToolsScreen
 import com.gzmtuview.ui.wallpaper.Wallpaper
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import kotlinx.coroutines.launch
 
 /**
@@ -47,23 +48,13 @@ import kotlinx.coroutines.launch
 fun MainTabs(
     onLogout: () -> Unit,
     onRelogin: () -> Unit = {},
-    openSettingsRequest: Int = 0,
-    onSettingsRequestHandled: () -> Unit = {},
+    backdrop: LayerBackdrop,
 ) {
     // tab：底栏 0/1；settingsOpen/toolsOpen：两种覆盖页（互斥）；searchOpen：搜索浮层
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    // 开屏广告摇一摇 → 直达设置页：数值自增即触发（初始 0 不动作），处理完由 AppRoot 归零
-    LaunchedEffect(openSettingsRequest) {
-        if (openSettingsRequest > 0) {
-            searchOpen = false
-            toolsOpen = false
-            settingsOpen = true
-            onSettingsRequestHandled()
-        }
-    }
     // 导航目标：2 = 工具箱覆盖页，3 = 设置覆盖页，4 = 课程搜索；其余 = 切主 tab 并关闭覆盖页
     fun navigate(dest: Int) {
         when (dest) {
@@ -101,7 +92,11 @@ fun MainTabs(
                 )
             }
             RetainedTabPage(active = tab == 1) {
-                ExamsScreen(onLogout = onLogout, onNavigate = { navigate(it) })
+                ExamsScreen(
+                    onLogout = onLogout,
+                    onNavigate = { navigate(it) },
+                    active = tab == 1,
+                )
             }
         }
     }
@@ -133,6 +128,7 @@ fun MainTabs(
                 showWallpaper = Wallpaper.shown && (Wallpaper.global.value || tab == 0),
             )
         },
+        backdrop = backdrop,
     ) {
         if (isWide) {
             // 平板：覆盖页原地替换（Nexio 式静态切换，不滑动、不保留父页组合）

@@ -7,8 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,18 +53,16 @@ import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import com.gzmtuview.data.pref.ExamBadges
 import com.gzmtuview.ui.glass.Haptics
 import com.gzmtuview.ui.wallpaper.Wallpaper
 import com.gzmtuview.ui.glass.LocalAppBackdrop
@@ -78,14 +74,17 @@ import com.gzmtuview.ui.glass.QuickWeekSwipeStep
 import com.gzmtuview.ui.glass.SyncSpinnerButton
 import com.gzmtuview.ui.glass.WeekQuickBar
 import com.gzmtuview.ui.glass.WeekQuickBarState
+import com.gzmtuview.ui.glass.WeekScrub
+import com.gzmtuview.ui.glass.detectQuickWeekLongPress
 import com.gzmtuview.ui.schedule.SchedulePageCache
 import com.gzmtuview.ui.sync.DailySync
 import com.gzmtuview.ui.sync.SyncPhase
 import com.gzmtuview.ui.theme.appPageBase
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
+import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
@@ -121,6 +120,26 @@ val NavDests: List<NavDest> = listOf(
     NavDest("课表", Icons.Filled.ViewTimeline, Icons.Filled.ViewTimeline),
     NavDest("考试", Icons.Filled.Assignment, Icons.Filled.Assignment),
 )
+
+/** 底栏/侧栏共用：考试项带待读红点（任一模块同步到新增科目即显示，进对应 Tab 销账）。 */
+@Composable
+private fun glassNavItems(items: List<NavDest>): List<GlassNavigationItem> {
+    val examBadge = ExamBadges.hasAny
+    return remember(items, examBadge) {
+        items.map { dest ->
+            GlassNavigationItem(
+                icon = dest.icon,
+                label = dest.label,
+                contentDescription = dest.label,
+                badge = if (examBadge && dest.label == "考试") {
+                    { Badge() }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
 
 /** 底栏尾部槽位：搜索圆钮 / 「同步中」模块（接力动画期间为空，让旧件先退场）。 */
 private enum class BarTrailing { None, Search, Sync }
@@ -249,6 +268,8 @@ fun AppScreen(
     railSelectedIndex: Int? = null,
     items: List<NavDest> = NavDests,
     fullScreenOverlay: @Composable () -> Unit = {},
+    /** 页面捕获层：根层持有并与更新对话框共用，对话框玻璃才能折射真实页面内容 */
+    backdrop: LayerBackdrop = rememberLayerBackdrop(),
     body: @Composable () -> Unit,
 ) {
     // 顶栏「更多」（手机/侧栏收起）与侧栏右上角「更多」各自的弹层锚：
@@ -266,7 +287,7 @@ fun AppScreen(
             )
         }
     }
-    val realBackdrop = rememberLayerBackdrop()
+    val realBackdrop = backdrop
     // 二级页（hideBottomBar）也有玻璃对话框：必须恒用真实捕获层，
     // 空 backdrop 会让对话框玻璃全透明（退出登录对话框渲染异常的根因）
     val backdrop = realBackdrop
@@ -457,13 +478,7 @@ fun AppScreen(
                     }
                 }
                 GlassNavigationRail(
-                    items = items.map {
-                        GlassNavigationItem(
-                            icon = it.icon,
-                            label = it.label,
-                            contentDescription = it.label,
-                        )
-                    },
+                    items = glassNavItems(items),
                     secondaryItems = secondaryItems,
                     // 覆盖页打开时按调用方指定的次级项高亮（设置页 → 「设置」项）
                     selectedIndex = railSelectedIndex ?: selectedIndex,
@@ -677,8 +692,11 @@ fun AppScreen(
                     systemBottom >= 28.dp -> systemBottom
                     else -> 12.dp + systemBottom
                 }
-                // 触控板步长（px）：手指横移这段距离 = 前进/后退 1 周
-                val quickSwipeStepPx = with(density) { QuickWeekSwipeStep.toPx() }
+                // 触控板步长（px）：手指横移这段距离 = 前进/后退 1 周；
+                // 按灵敏度换算（WeekScrub 由设置页写穿）
+                val quickSwipeStepPx = with(density) {
+                    (QuickWeekSwipeStep / WeekScrub.sensitivity).toPx()
+                }
                 // 快调条展开宽度：手机上接近全宽；平板（≥600dp）封顶为底栏实际长度，
                 // 避免整条胶囊在宽屏上拉得过长
                 val quickExpandedWidth = if (screenWidthDp >= 600) {
@@ -696,23 +714,11 @@ fun AppScreen(
                             },
                     )
                 }
-                Box(
+                // 隐藏后整条退出组合，不留不可见的底栏遮罩：那层透明区域会挡住
+                // 下层页面同位置控件（检查更新页 CTA 中段点按无反馈的根因）。
+                if (barInteractive) Box(
                     modifier = Modifier
                         .width(barWidth)
-                        .then(
-                            if (barInteractive) {
-                                Modifier
-                            } else {
-                                Modifier.clearAndSetSemantics { }.pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(PointerEventPass.Initial)
-                                                .changes.forEach { it.consume() }
-                                        }
-                                    }
-                                }
-                            },
-                        )
                         .then(
                             // 激活后仍保持手势节点在场：本链一旦变化会取消进行中的
                             // 长按直拖协程（此前同指直拖失效的根因）。激活后窄条被
@@ -781,13 +787,7 @@ fun AppScreen(
                         ),
                 ) {
                     GlassNavigationBar(
-                        items = items.map {
-                            GlassNavigationItem(
-                                icon = it.icon,
-                                label = it.label,
-                                contentDescription = it.label,
-                            )
-                        },
+                        items = glassNavItems(items),
                         selectedIndex = selectedIndex,
                         onSelect = { index ->
                             if (index != selectedIndex) Haptics.tap()
@@ -910,48 +910,6 @@ fun AppScreen(
             }
             // 全屏浮层（搜索等）：画在底栏之后，原生展开/收起时能挡住底栏
             fullScreenOverlay()
-        }
-    }
-}
-
-/**
- * 底栏长按手势：在 Initial 阶段观察、不消费；超时（且未移动/抬起）即激活。
- * 激活后同一根手指继续拖动按水平位移回调 [onDrag]，松手回调 [onRelease]；
- * 全程消费事件，避免把底栏 tab 的点击带出来。
- */
-private suspend fun PointerInputScope.detectQuickWeekLongPress(
-    onActivate: () -> Unit,
-    onDrag: (dx: Float) -> Unit,
-    onRelease: () -> Unit,
-) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == down.id }
-                    ?: return@withTimeoutOrNull
-                if (!change.pressed) return@withTimeoutOrNull
-                if ((change.position - down.position).getDistance() >
-                    viewConfiguration.touchSlop
-                ) {
-                    return@withTimeoutOrNull
-                }
-            }
-        }
-        if (endedEarly == null) {
-            onActivate()
-            var lastX = down.position.x
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                change.consume()
-                if (!change.pressed) break
-                val dx = change.position.x - lastX
-                lastX = change.position.x
-                if (dx != 0f) onDrag(dx)
-            }
-            onRelease()
         }
     }
 }

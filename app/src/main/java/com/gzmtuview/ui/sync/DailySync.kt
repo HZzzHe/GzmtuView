@@ -11,6 +11,7 @@ import com.gzmtuview.data.model.Course
 import com.gzmtuview.data.model.Semester
 import com.gzmtuview.data.model.WeekDates
 import com.gzmtuview.data.model.computeGradeStats
+import com.gzmtuview.data.model.fallbackWeekDates
 import com.gzmtuview.data.model.usableFor
 import com.gzmtuview.data.net.ZFException
 import com.gzmtuview.data.net.isNetworkError
@@ -222,8 +223,9 @@ object DailySync {
         val (schedule, rawWd) = fetched
         // 周次日期没取到、或页面明确标着别的学期时，沿用同一学期上一份缓存的开学日：
         // 一次请求失败不能把已确认的日期抹掉（小部件靠它算「今天第几周」）。
-        // 目标学期就是网络返回的当前学期，所以页面没带学期标识时按当前学期页接受。
-        val matchWd = rawWd.usableFor(sem, sem) ?: cached?.weekDates
+        // 目标学期就是网络返回的当前学期，所以页面没带学期标识时按当前学期页接受；
+        // 两者都没有（新学期的课表尚为空、页面只带新学期日期）时回落内置开学日备用源。
+        val matchWd = rawWd.usableFor(sem, sem) ?: cached?.weekDates ?: fallbackWeekDates(sem)
         app.cache.save(sem, schedule, matchWd)
         if (cached != null && coursesChanged(cached.result.courses, schedule.courses)) changes.add("课表")
         // 用户手动切到了别的学期：同步结果只喂小部件，别把他正在看的那页顶掉
@@ -311,7 +313,7 @@ object DailySync {
     ): CachedSchedule {
         if (cached.weekDates != null) return cached
         val wd = runCatching { app.client.fetchWeekDates() }.getOrNull()
-            ?.usableFor(sem, sem) ?: return cached
+            ?.usableFor(sem, sem) ?: fallbackWeekDates(sem) ?: return cached
         app.cache.save(sem, cached.result, wd)
         val selected = SchedulePageCache.selectedState.value
         if (selected == null || selected == sem) {

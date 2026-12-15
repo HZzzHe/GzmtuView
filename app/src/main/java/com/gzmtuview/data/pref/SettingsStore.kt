@@ -62,7 +62,10 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
         val themeMode = stringPreferencesKey("theme_mode")
         val tabletUi = booleanPreferencesKey("tablet_ui")
         val lastSyncDay = stringPreferencesKey("last_sync_day")
-        val splashAd = booleanPreferencesKey("splash_ad")
+        val updateSource = stringPreferencesKey("update_source")
+        val weekScrubSensitivity = floatPreferencesKey("week_scrub_sensitivity")
+        val badgeNewExams = booleanPreferencesKey("badge_new_exams")
+        val badgeNewGrades = booleanPreferencesKey("badge_new_grades")
     }
 
     /** 有效学期缓存有效期（毫秒）。 */
@@ -250,6 +253,20 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
     fun loadHapticFeedback(): Boolean = readBool(K.hapticFeedback, false)
     fun saveHapticFeedback(value: Boolean) = writeBool(K.hapticFeedback, value)
 
+    // ---- 底栏「考试」红点（同步后检测到新增科目时待读，考试页对应 Tab 销账） ----
+
+    fun loadBadgeNewExams(): Boolean = readBool(K.badgeNewExams, false)
+    fun loadBadgeNewGrades(): Boolean = readBool(K.badgeNewGrades, false)
+
+    fun saveBadgeFlags(exams: Boolean, grades: Boolean) {
+        runBlocking {
+            update {
+                it[K.badgeNewExams] = exams
+                it[K.badgeNewGrades] = grades
+            }
+        }
+    }
+
     // ---- 自定义壁纸（beta，默认关；实时生效靠 ui/wallpaper/Wallpaper 写穿状态） ----
 
     fun loadWallpaperEnabled(): Boolean = readBool(K.wallpaper, false)
@@ -317,8 +334,15 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
     fun loadAutoCheckUpdate(): Boolean = readBool(K.autoCheckUpdate, true)
     fun saveAutoCheckUpdate(value: Boolean) = writeBool(K.autoCheckUpdate, value)
 
-    // ---- 开屏摇一摇广告彩蛋（默认关；设置页「GZMTU View」连点 5 次切换） ----
+    /** 更新检查与下载的首选源："gitee"（默认）或 "github"；另一源作兜底。 */
+    fun loadUpdateSource(): String = readString(K.updateSource) ?: "gitee"
+    fun saveUpdateSource(value: String) {
+        runBlocking { update { it[K.updateSource] = value } }
+    }
 
-    fun loadSplashAd(): Boolean = readBool(K.splashAd, false)
-    fun saveSplashAd(value: Boolean) = writeBool(K.splashAd, value)
+    /** 周次快调触控板灵敏度倍数（0.5..2.0，默认 1.0）；越高每变更一周所需的横移越短。 */
+    fun loadWeekScrubSensitivity(): Float =
+        readFloat(K.weekScrubSensitivity, 1f).coerceIn(0.5f, 2f)
+    fun saveWeekScrubSensitivity(value: Float) =
+        writeFloat(K.weekScrubSensitivity, value.coerceIn(0.5f, 2f))
 }

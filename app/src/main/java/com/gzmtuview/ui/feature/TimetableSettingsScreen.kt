@@ -16,22 +16,19 @@ import androidx.compose.ui.unit.dp
 import com.gzmtuview.GmuApplication
 import com.gzmtuview.ui.ScreenScaffold
 import com.gzmtuview.ui.schedule.SchedulePageCache
-import com.gzmtuview.widget.WidgetPusher
-import com.gzmtuview.ui.glass.GlassDialog
-import com.gzmtuview.ui.glass.Haptics
-import com.gzmtuview.ui.glass.LiquidGlassSwitch
 import com.gzmtuview.ui.settings.SettingsCard
 import com.gzmtuview.ui.settings.SettingsPage
-import com.gzmtuview.ui.settings.settingsCardBase
 import com.gzmtuview.ui.settings.SettingsSectionTitle
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import com.gzmtuview.ui.settings.SettingsToggleRow
+import com.gzmtuview.ui.glass.GlassDialog
+import com.gzmtuview.widget.WidgetPusher
 
 /**
- * 「功能」二级页：体验分区（课表显示学生姓名 / 显示考试倒计时 等开关）+ Beta 分区。
+ * 「课表设置」二级页：课表与考试卡片的显示开关 + 节假日调休重排（Beta）。
  * 与设置主页同一 Miuix 设计语言（折叠顶栏 + 分组卡开关行）。
  */
 @Composable
-fun FeatureDisplayScreen(
+fun TimetableSettingsScreen(
     app: GmuApplication,
     onBack: () -> Unit,
 ) {
@@ -41,39 +38,30 @@ fun FeatureDisplayScreen(
     var showStudentName by remember { mutableStateOf(false) }
     var showTeacherName by remember { mutableStateOf(true) }
     var showExamCountdown by remember { mutableStateOf(true) }
-    var preferHttps by remember { mutableStateOf(true) }
-    var autoCheckUpdate by remember { mutableStateOf(true) }
     var holidayAdjust by remember { mutableStateOf(false) }
-    var hapticFeedback by remember { mutableStateOf(false) }
-
-    // 重启确认（preferHttps 需要重建界面生效）
-    var restartPromptFor by remember { mutableStateOf<String?>(null) }
-    var confirmDialog by remember { mutableStateOf(false) }
+    // 重启确认（节假日调休需要重建界面生效）
+    var confirmRestart by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         showGridLines = app.store.loadShowGridLines()
         showStudentName = app.store.loadShowStudentName()
         showTeacherName = app.store.loadShowTeacherName()
         showExamCountdown = app.store.loadShowExamCountdown()
-        preferHttps = app.store.loadPreferHttps()
-        autoCheckUpdate = app.store.loadAutoCheckUpdate()
         holidayAdjust = app.store.loadHolidayAdjust()
-        hapticFeedback = app.store.loadHapticFeedback()
         loaded = true
     }
 
-    // 二级页：隐藏玻璃底栏 + 玻璃对话框挂主窗口 overlay 槽
     ScreenScaffold(
         hideBottomBar = true,
         overlay = {
             GlassDialog(
-                visible = confirmDialog,
-                onDismissRequest = { confirmDialog = false },
+                visible = confirmRestart,
+                onDismissRequest = { confirmRestart = false },
                 title = "重启生效",
-                textString = "该设置（${restartPromptFor ?: ""}）需要重启软件后才会生效。",
+                textString = "该设置（节假日调休）需要重启软件后才会生效。",
                 confirmText = "立即重启",
                 onConfirm = {
-                    confirmDialog = false
+                    confirmRestart = false
                     val act = ctx as? Activity
                     if (act != null) {
                         act.recreate()
@@ -82,15 +70,15 @@ fun FeatureDisplayScreen(
                     }
                 },
                 dismissText = "稍后",
-                onDismiss = { confirmDialog = false },
+                onDismiss = { confirmRestart = false },
             )
         },
     ) {
-        SettingsPage(title = "功能", onBack = onBack) {
+        SettingsPage(title = "课表设置", onBack = onBack) {
             Spacer(Modifier.height(8.dp))
-            SettingsSectionTitle("体验")
+            SettingsSectionTitle("显示")
             SettingsCard {
-                ToggleRow(
+                SettingsToggleRow(
                     title = "课表显示课程定位辅助线",
                     subtitle = "关闭后不显示课程之间的分界线",
                     value = showGridLines,
@@ -100,7 +88,7 @@ fun FeatureDisplayScreen(
                         app.store.saveShowGridLines(it)
                     },
                 )
-                ToggleRow(
+                SettingsToggleRow(
                     title = "课表显示学生姓名",
                     subtitle = "关闭后课表页仅显示周次，不显示姓名",
                     value = showStudentName,
@@ -110,7 +98,7 @@ fun FeatureDisplayScreen(
                         app.store.saveShowStudentName(it)
                     },
                 )
-                ToggleRow(
+                SettingsToggleRow(
                     title = "课表显示任课老师姓名",
                     subtitle = "关闭后课表仅显示课程名称和上课地点",
                     value = showTeacherName,
@@ -120,7 +108,7 @@ fun FeatureDisplayScreen(
                         app.store.saveShowTeacherName(it)
                     },
                 )
-                ToggleRow(
+                SettingsToggleRow(
                     title = "显示考试倒计时",
                     subtitle = "关闭后考试卡片不显示剩余时间",
                     value = showExamCountdown,
@@ -130,47 +118,12 @@ fun FeatureDisplayScreen(
                         app.store.saveShowExamCountdown(it)
                     },
                 )
-                ToggleRow(
-                    title = "交互触感",
-                    subtitle = "按钮按动、开关翻转、底部标签页切换、周次滑块跨档时给出轻微振动反馈（立即生效）",
-                    value = hapticFeedback,
-                    loaded = loaded,
-                    onChanged = {
-                        hapticFeedback = it
-                        app.store.saveHapticFeedback(it)
-                        // 写穿到全局触感通道：无需重启，下一次交互即生效
-                        Haptics.enabled = it
-                    },
-                )
-                ToggleRow(
-                    title = "优先使用 https 通道",
-                    subtitle = "关闭后优先使用 http 通道，连接失败时自动改用 https（需重启生效）",
-                    value = preferHttps,
-                    loaded = loaded,
-                    onChanged = {
-                        preferHttps = it
-                        app.store.savePreferHttps(it)
-                        restartPromptFor = "优先使用 https 通道"
-                        confirmDialog = true
-                    },
-                )
-                ToggleRow(
-                    title = "自动检查更新",
-                    subtitle = "每次启动时查询 GitHub Releases；关闭后不再自动检查，" +
-                        "仍可在「关于 → 检查更新」手动检查",
-                    value = autoCheckUpdate,
-                    loaded = loaded,
-                    onChanged = {
-                        autoCheckUpdate = it
-                        app.store.saveAutoCheckUpdate(it)
-                    },
-                )
             }
 
             Spacer(Modifier.height(16.dp))
             SettingsSectionTitle("Beta")
             SettingsCard {
-                ToggleRow(
+                SettingsToggleRow(
                     title = "节假日调休（Beta）",
                     subtitle = "按官方放假与调休安排重排课表：放假日课程置灰，补班日显示被调走那天的课（需重启生效）",
                     value = holidayAdjust,
@@ -188,36 +141,11 @@ fun FeatureDisplayScreen(
                             app.store.loadSkippedCourses(),
                             it,
                         )
-                        restartPromptFor = "节假日调休（Beta）"
-                        confirmDialog = true
+                        confirmRestart = true
                     },
                 )
             }
             Spacer(Modifier.height(24.dp))
         }
     }
-}
-
-@Composable
-private fun ToggleRow(
-    title: String,
-    subtitle: String,
-    value: Boolean,
-    loaded: Boolean,
-    onChanged: (Boolean) -> Unit,
-) {
-    BasicComponent(
-        title = title,
-        summary = subtitle,
-        endActions = {
-            if (loaded) {
-                LiquidGlassSwitch(
-                    checked = value,
-                    onCheckedChange = onChanged,
-                    // 开关折射所在分组卡片色，避免捕获层自采样
-                    backdropColor = settingsCardBase(),
-                )
-            }
-        },
-    )
 }

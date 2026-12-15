@@ -3,10 +3,6 @@ package com.gzmtuview.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.SystemClock
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -25,20 +21,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,30 +48,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gzmtuview.GmuApplication
-import com.gzmtuview.data.net.ProjectRepo
 import com.gzmtuview.ui.PredictiveSlideOver
 import com.gzmtuview.ui.ScreenScaffold
-import com.gzmtuview.ui.TabletUi
 import com.gzmtuview.ui.feature.AccountScreen
-import com.gzmtuview.ui.feature.FeatureDisplayScreen
+import com.gzmtuview.ui.feature.GeneralSettingsScreen
+import com.gzmtuview.ui.feature.InteractionSettingsScreen
 import com.gzmtuview.ui.feature.PersonalizeScreen
-import com.gzmtuview.ui.glass.GlassDialog
+import com.gzmtuview.ui.feature.TimetableSettingsScreen
+import com.gzmtuview.ui.feature.themeModeLabel
 import com.gzmtuview.ui.theme.appCardBase
 import com.gzmtuview.ui.theme.appPageBase
 import com.gzmtuview.ui.update.UpdateCenter
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.BookCourseSchedule
 import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
-import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Info
-import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.SystemUpdate
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 版本号（与原生工程发布版本一致）。 */
-const val kAppVersion = "v0.2.2"
+const val kAppVersion = "v0.3.0"
 
 /**
  * 页面基色（对照第三方设置页截图）：浅色为中性灰、深色为深灰，
@@ -92,11 +85,13 @@ internal fun settingsPageBase(): Color = appPageBase()
 internal fun settingsCardBase(): Color = appCardBase()
 
 /**
- * 设置页：账号 / 功能 入口 + 关于信息。
- * Miuix 设置语言（对照 Miuix 文档示例）：折叠大标题玻璃顶栏 + 渐进模糊带 +
- * SmallTitle 小节 + Card/BasicComponent 分组行。
+ * 设置页：按 Nexio 设置页的编排规律重组——根页只做导航目录，按语义分卡：
+ * 账号（身份会话）→ 课表设置（显示与调休）→ 通用 / 个性化（应用偏好与外观）
+ * → 检查更新 / 关于（应用自身），入口行自带当前状态摘要；开关与选项都在二级页。
+ * Miuix 设置语言（对照 Miuix 文档示例）：折叠大标题玻璃顶栏 + 渐进模糊带 + 分组卡。
  *
- * 宽屏（平板）走 Nexio 式分屏：左栏列表常驻、右栏详情随选中项切换；
+ * 宽屏（平板）走 Nexio 式分屏：左栏列表常驻、右栏详情随选中项切换（只按宽度判定，
+ * 不受「平板端 UI（Beta）」开关影响——关闭时也保持设置分屏）；
  * 手机仍是覆盖式 [PredictiveSlideOver]（子页跟手预测性返回）。
  */
 @Composable
@@ -106,32 +101,25 @@ fun SettingsScreen(
 ) {
     val ctx = LocalContext.current
     val app = GmuApplication.deps(ctx)
-    var showProjectHomeConfirm by remember { mutableStateOf(false) }
-    // 彩蛋：连点「GZMTU View」5 次切换开屏摇一摇广告；两次点击间隔超过 1.5 秒重新计数
-    var brandClicks by remember { mutableIntStateOf(0) }
-    var brandLastClick by remember { mutableLongStateOf(0L) }
-    val onBrandClick: () -> Unit = {
-        val now = SystemClock.elapsedRealtime()
-        brandClicks = if (now - brandLastClick > 1500L) 1 else brandClicks + 1
-        brandLastClick = now
-        if (brandClicks >= 5) {
-            brandClicks = 0
-            val enabled = !app.store.loadSplashAd()
-            app.store.saveSplashAd(enabled)
-            Toast.makeText(
-                ctx,
-                if (enabled) "开屏摇一摇广告已开启（连点 5 次可关闭）"
-                else "开屏摇一摇广告已关闭",
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
+    // 根页入口摘要（对齐 Nexio「入口行即状态」）：
+    // 账号行显示当前学号；课表设置行反映调休重排是否开启；个性化行显示当前主题模式
+    var accountName by remember { mutableStateOf<String?>(null) }
+    var holidayAdjustOn by remember { mutableStateOf(false) }
+    val themeMode by app.store.themeModeFlow().collectAsState(initial = app.store.loadThemeMode())
+    LaunchedEffect(Unit) {
+        accountName = runCatching { app.store.loadCredentials()?.username }.getOrNull()
+        holidayAdjustOn = app.store.loadHolidayAdjust()
     }
-    val onProjectHome: () -> Unit = { showProjectHomeConfirm = true }
-    // 未配置 ProjectRepo.SLUG 时为 null：此时「项目主页」一行不出现
-    val homeUrl = ProjectRepo.homeUrl
+    val accountSummary = accountName?.takeIf { it.isNotBlank() } ?: "未登录"
+    val timetableSummary = if (holidayAdjustOn) {
+        "显示设置 · 节假日调休重排已开启"
+    } else {
+        "显示设置与节假日调休重排"
+    }
+    val themeSummary = "壁纸与主题 · ${themeModeLabel(themeMode)}"
 
-    // 平板端 UI（Beta）开关：关闭时即使宽屏也使用手机式覆盖页
-    val isWide = TabletUi.enabled.value && LocalConfiguration.current.screenWidthDp >= 600
+    // 设置分屏只按宽度判定：平板即使未开启「平板端 UI（Beta）」也保持左列表 + 右详情
+    val isWide = LocalConfiguration.current.screenWidthDp >= 600
     if (isWide) {
         // 平板分屏：左 = 设置列表（选中高亮），右 = 详情；默认落在「账号」。
         // 左栏宽度按「屏幕宽」固定（非可用宽）：侧栏收回/展开只平移内容，
@@ -141,29 +129,21 @@ fun SettingsScreen(
         var detailKey by rememberSaveable { mutableStateOf("account") }
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(leftWidth).fillMaxHeight()) {
-                ScreenScaffold(
-                    hideBottomBar = true,
-                    overlay = {
-                        ProjectHomeConfirmDialog(
-                            ctx = ctx,
-                            homeUrl = homeUrl,
-                            visible = showProjectHomeConfirm,
-                            onDismiss = { showProjectHomeConfirm = false },
-                        )
-                    },
-                ) {
+                ScreenScaffold(hideBottomBar = true) {
                     SettingsHome(
                         updateChecking = UpdateCenter.checking,
+                        accountSummary = accountSummary,
+                        timetableSummary = timetableSummary,
+                        themeSummary = themeSummary,
                         onBack = { onNavigate(0) },
                         selectedKey = detailKey,
                         onOpenAccount = { detailKey = "account" },
-                        onOpenFeature = { detailKey = "feature" },
+                        onOpenTimetable = { detailKey = "timetable" },
+                        onOpenInteraction = { detailKey = "interaction" },
+                        onOpenGeneral = { detailKey = "general" },
                         onOpenPersonalization = { detailKey = "personalization" },
-                        onBrandClick = onBrandClick,
-                        projectHomeUrl = homeUrl,
-                        onOpenProjectHome = onProjectHome,
-                        onOpenLicense = { detailKey = "license" },
-                        onCheckUpdate = { UpdateCenter.check(ctx, manual = true) },
+                        onOpenAbout = { detailKey = "about" },
+                        onOpenUpdate = { detailKey = "update" },
                     )
                 }
             }
@@ -182,9 +162,12 @@ fun SettingsScreen(
                             onLogout = onLogout,
                             onBack = {},
                         )
-                        "feature" -> FeatureDisplayScreen(app = app, onBack = {})
+                        "timetable" -> TimetableSettingsScreen(app = app, onBack = {})
+                        "interaction" -> InteractionSettingsScreen(app = app, onBack = {})
+                        "general" -> GeneralSettingsScreen(app = app, onBack = {})
                         "personalization" -> PersonalizeScreen(app = app, onBack = {})
-                        "license" -> LicensesScreen(onBack = {})
+                        "about" -> AboutScreen(onBack = {})
+                        "update" -> UpdateScreen(onBack = {})
                     }
                 }
             }
@@ -194,36 +177,27 @@ fun SettingsScreen(
 
     // —— 手机：覆盖式设置页 ——
     var sub by remember { mutableStateOf<String?>(null) }
-    // 二级子页（账号/功能）：覆盖式父页常驻 + 子页浮层，支持跟手预测性返回。
+    // 二级子页：覆盖式父页常驻 + 子页浮层，支持跟手预测性返回。
     // 主页「返回」回课表主 tab 交由 MainTabs 外层预测性返回容器接管。
     PredictiveSlideOver(
         childKey = sub,
         onRequestClose = { sub = null },
         parent = {
-            ScreenScaffold(
-                hideBottomBar = true,
-                // 玻璃对话框必须挂主窗口 overlay 槽（Popup 取色错位、捕获层内自采样崩溃）
-                overlay = {
-                    ProjectHomeConfirmDialog(
-                        ctx = ctx,
-                        homeUrl = homeUrl,
-                        visible = showProjectHomeConfirm,
-                        onDismiss = { showProjectHomeConfirm = false },
-                    )
-                },
-            ) {
+            ScreenScaffold(hideBottomBar = true) {
                 SettingsHome(
                     updateChecking = UpdateCenter.checking,
+                    accountSummary = accountSummary,
+                    timetableSummary = timetableSummary,
+                    themeSummary = themeSummary,
                     onBack = { onNavigate(0) },
                     selectedKey = null,
                     onOpenAccount = { sub = "account" },
-                    onOpenFeature = { sub = "feature" },
+                    onOpenTimetable = { sub = "timetable" },
+                    onOpenInteraction = { sub = "interaction" },
+                    onOpenGeneral = { sub = "general" },
                     onOpenPersonalization = { sub = "personalization" },
-                    onBrandClick = onBrandClick,
-                    projectHomeUrl = homeUrl,
-                    onOpenProjectHome = onProjectHome,
-                    onOpenLicense = { sub = "license" },
-                    onCheckUpdate = { UpdateCenter.check(ctx, manual = true) },
+                    onOpenAbout = { sub = "about" },
+                    onOpenUpdate = { sub = "update" },
                 )
             }
         },
@@ -238,91 +212,92 @@ fun SettingsScreen(
                     onBack = { sub = null },
                 )
 
-                "feature" -> FeatureDisplayScreen(app = app, onBack = { sub = null })
+                "timetable" -> TimetableSettingsScreen(app = app, onBack = { sub = null })
+
+                "interaction" -> InteractionSettingsScreen(app = app, onBack = { sub = null })
+
+                "general" -> GeneralSettingsScreen(app = app, onBack = { sub = null })
 
                 "personalization" -> PersonalizeScreen(app = app, onBack = { sub = null })
 
-                "license" -> LicensesScreen(onBack = { sub = null })
+                "about" -> AboutScreen(onBack = { sub = null })
+
+                "update" -> UpdateScreen(onBack = { sub = null })
             }
         },
     )
 }
 
-/** 「项目主页」确认对话框：设置主页/分屏左栏共用；未配置仓库时为 null、不弹。 */
-@Composable
-private fun ProjectHomeConfirmDialog(
-    ctx: Context,
-    homeUrl: String?,
-    visible: Boolean,
-    onDismiss: () -> Unit,
-) {
-    if (homeUrl == null) return
-    GlassDialog(
-        visible = visible,
-        onDismissRequest = onDismiss,
-        title = "项目主页",
-        textString = "是否打开浏览器访问 ${homeUrl.removePrefix("https://")} ？",
-        confirmText = "打开",
-        onConfirm = {
-            runCatching {
-                ctx.startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(homeUrl),
-                    ),
-                )
-            }.onFailure {
-                Toast.makeText(
-                    ctx,
-                    "无法打开浏览器，请手动访问 ${homeUrl.removePrefix("https://")}",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            onDismiss()
-        },
-        dismissText = "取消",
-        onDismiss = onDismiss,
-    )
-}
-
-/** 设置主页内容：折叠大标题 + 通用/关于两张分组卡 + 脚注。 */
+/**
+ * 设置主页：Nexio 式纯导航目录——按语义分卡、无小节标题，卡间距 12dp：
+ * 账号（单行成卡）→ 课表设置（单行成卡）→ 交互 / 通用 / 个性化（偏好卡）→
+ * 检查更新 / 关于应用（应用卡）。
+ */
 @Composable
 private fun SettingsHome(
     updateChecking: Boolean,
+    accountSummary: String,
+    timetableSummary: String,
+    themeSummary: String,
     onBack: () -> Unit,
     selectedKey: String?,
     onOpenAccount: () -> Unit,
-    onOpenFeature: () -> Unit,
+    onOpenTimetable: () -> Unit,
+    onOpenInteraction: () -> Unit,
+    onOpenGeneral: () -> Unit,
     onOpenPersonalization: () -> Unit,
-    onBrandClick: () -> Unit,
-    projectHomeUrl: String?,
-    onOpenProjectHome: () -> Unit,
-    onOpenLicense: () -> Unit,
-    onCheckUpdate: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenUpdate: () -> Unit,
 ) {
     SettingsPage(title = "设置", onBack = onBack, expandable = true) {
         Spacer(Modifier.height(8.dp))
-        SettingsSectionTitle("通用")
+        // 账号：身份与会话
         SettingsCard {
             SettingsMiuixRow(
                 title = "账号",
-                summary = "管理账号信息",
+                summary = accountSummary,
                 icon = MiuixIcons.Symbol.ContactsCircle.toImageVector(),
                 accent = SettingsAccents.Blue,
                 selected = selectedKey == "account",
                 onClick = onOpenAccount,
             )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        // 课表设置：课表/考试的显示项与节假日调休重排
+        SettingsCard {
             SettingsMiuixRow(
-                title = "功能",
-                summary = "管理 APP 的部分功能与 Beta 特性",
-                icon = MiuixIcons.Symbol.Tune.toImageVector(),
+                title = "课表设置",
+                summary = timetableSummary,
+                icon = MiuixIcons.Symbol.BookCourseSchedule.toImageVector(),
                 accent = SettingsAccents.Green,
-                selected = selectedKey == "feature",
-                onClick = onOpenFeature,
+                selected = selectedKey == "timetable",
+                onClick = onOpenTimetable,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        // 偏好：交互（振动反馈）→ 通用（网络与更新）→ 外观（个性化）
+        SettingsCard {
+            SettingsMiuixRow(
+                title = "交互",
+                summary = "按钮、开关与滑块的轻微振动反馈",
+                icon = Icons.Outlined.TouchApp,
+                accent = SettingsAccents.Orange,
+                selected = selectedKey == "interaction",
+                onClick = onOpenInteraction,
             )
             SettingsMiuixRow(
-                title = "个性化（Beta）",
-                summary = "自定义壁纸与玻璃背板",
+                title = "通用",
+                summary = "网络通道与更新检查",
+                icon = MiuixIcons.Symbol.Tune.toImageVector(),
+                accent = SettingsAccents.Gray,
+                selected = selectedKey == "general",
+                onClick = onOpenGeneral,
+            )
+            SettingsMiuixRow(
+                title = "个性化",
+                summary = themeSummary,
                 icon = MiuixIcons.Symbol.SystemPersonalization.toImageVector(),
                 accent = SettingsAccents.Purple,
                 selected = selectedKey == "personalization",
@@ -330,52 +305,27 @@ private fun SettingsHome(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
-        SettingsSectionTitle("关于")
+        Spacer(Modifier.height(12.dp))
+        // 应用：更新与关于
         SettingsCard {
             SettingsMiuixRow(
-                title = "GZMTU View",
-                summary = kAppVersion,
-                icon = MiuixIcons.Symbol.Info.toImageVector(),
-                accent = SettingsAccents.Gray,
-                showChevron = false,
-                onClick = onBrandClick,
-            )
-            if (projectHomeUrl != null) {
-                SettingsMiuixRow(
-                    title = "项目主页",
-                    summary = projectHomeUrl.removePrefix("https://"),
-                    icon = MiuixIcons.Symbol.Link.toImageVector(),
-                    accent = SettingsAccents.Blue,
-                    onClick = onOpenProjectHome,
-                )
-            }
-            SettingsMiuixRow(
-                title = "开源许可",
-                summary = "第三方组件、MiSans 字体与许可全文",
-                icon = MiuixIcons.Symbol.Document.toImageVector(),
-                accent = SettingsAccents.Orange,
-                selected = selectedKey == "license",
-                onClick = onOpenLicense,
-            )
-            SettingsMiuixRow(
-                title = "检查更新",
+                title = "更新",
                 summary = if (updateChecking) "检查中…" else "当前 $kAppVersion",
                 icon = MiuixIcons.Symbol.SystemUpdate.toImageVector(),
                 accent = SettingsAccents.Green,
-                onClick = onCheckUpdate,
+                selected = selectedKey == "update",
+                onClick = onOpenUpdate,
+            )
+            SettingsMiuixRow(
+                title = "关于应用",
+                summary = "版本信息、项目主页与开源许可",
+                icon = MiuixIcons.Symbol.Info.toImageVector(),
+                accent = SettingsAccents.Gray,
+                selected = selectedKey == "about",
+                onClick = onOpenAbout,
             )
         }
-
         Spacer(Modifier.height(16.dp))
-        Text(
-            "本应用为个人项目，非学校官方项目，仅限用于学习和研究目的。\n" +
-                "课表、考试、成绩数据缓存当天有效；当天内再次打开不会重复访问教务系统，" +
-                "如需获取最新变动，请在课表页或考试页点击刷新按钮手动更新。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
-            modifier = Modifier.padding(horizontal = 32.dp),
-        )
     }
 }
 

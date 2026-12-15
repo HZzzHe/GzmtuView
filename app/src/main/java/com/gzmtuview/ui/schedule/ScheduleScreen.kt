@@ -75,6 +75,7 @@ import com.gzmtuview.data.model.Course
 import com.gzmtuview.data.model.HolidayAdjustCalendar
 import com.gzmtuview.data.model.Semester
 import com.gzmtuview.data.model.WeekDates
+import com.gzmtuview.data.model.fallbackWeekDates
 import com.gzmtuview.data.model.usableFor
 import com.gzmtuview.data.net.ZFException
 import com.gzmtuview.ui.LocalHostSuppressed
@@ -310,9 +311,11 @@ fun ScheduleScreen(
                 result.courses.joinToString("/") { "${it.name}(周${it.dayOfWeek}第${it.sections.firstOrNull()}节)" },
         )
         // 周次日期取失败/页面标着别的学期时沿用同学期上一份缓存：
-        // 一次请求抖动不能把开学日抹掉（小部件与自动定位都靠它）
+        // 一次请求抖动不能把开学日抹掉（小部件与自动定位都靠它）；
+        // 缓存也没有时回落内置开学日备用源（如 2026-2027 第 1 学期）
         val matchWd = wd.usableFor(sem, SchedulePageCache.semestersState.value.firstOrNull())
             ?: prevWd
+            ?: fallbackWeekDates(sem)
         app.cache.save(sem, result, matchWd)
         courses = result.courses
         studentName = result.studentName
@@ -327,24 +330,27 @@ fun ScheduleScreen(
         val sem = selected ?: return
         val cached = app.cache.load(sem)
         if (!forceRefresh && cached != null && cached.fetchedAt == LocalDate.now()) {
+            // 缓存里没有周次日期（如完整收录只写了课表）时回落内置开学日备用源
+            val wd = cached.weekDates ?: fallbackWeekDates(sem)
             courses = cached.result.courses
             studentName = cached.result.studentName
-            weekDates = cached.weekDates
+            weekDates = wd
             loading = false
             error = null
             ensureColorIndex(cached.result.courses)
-            pushWidget(cached.result.courses, cached.weekDates)
+            pushWidget(cached.result.courses, wd)
             return
         }
         if (!forceRefresh && cached != null) {
             // 跨天旧缓存：先展示，后台更新
+            val wd = cached.weekDates ?: fallbackWeekDates(sem)
             courses = cached.result.courses
             studentName = cached.result.studentName
-            weekDates = cached.weekDates
+            weekDates = wd
             loading = false
             error = null
             ensureColorIndex(cached.result.courses)
-            pushWidget(cached.result.courses, cached.weekDates)
+            pushWidget(cached.result.courses, wd)
             scope.launch { runCatching { fetchAndApply(sem) } }
             return
         }
@@ -373,11 +379,13 @@ fun ScheduleScreen(
         semesters = sems
         val sem = selected ?: sems.first().also { selected = it }
         val cached = app.cache.load(sem) ?: return false
+        // 缓存里没有周次日期（如完整收录只写了课表）时回落内置开学日备用源
+        val wd = cached.weekDates ?: fallbackWeekDates(sem)
         courses = cached.result.courses
         studentName = cached.result.studentName
-        weekDates = cached.weekDates
+        weekDates = wd
         ensureColorIndex(cached.result.courses)
-        pushWidget(cached.result.courses, cached.weekDates)
+        pushWidget(cached.result.courses, wd)
         return true
     }
 

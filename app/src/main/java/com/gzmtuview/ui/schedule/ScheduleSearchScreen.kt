@@ -70,6 +70,7 @@ import com.gzmtuview.data.color.kCoursePalette
 import com.gzmtuview.data.model.Course
 import com.gzmtuview.data.model.ExamRecord
 import com.gzmtuview.data.model.GradeRecord
+import com.gzmtuview.data.model.fallbackWeekDates
 import com.gzmtuview.ui.exams.ExamPageCache
 import com.gzmtuview.data.model.Semester
 import com.gzmtuview.ui.LocalPageHost
@@ -933,6 +934,9 @@ private suspend fun collectAllData(
     val years = app.client.fetchYearList()
     val candidates = app.client.buildSemesterCandidates(years, LocalDate.now().year)
     if (candidates.isEmpty()) throw IllegalStateException("未获取到学期列表")
+    // 手机版时间表页只带当前学期的周次日期：能对上收录学期就用页面日期，否则回落内置开学日备用源
+    pacer.await()
+    val liveWeekDates = runCatching { app.client.fetchWeekDates() }.getOrNull()
 
     var semesters = 0
     var courses = 0
@@ -949,7 +953,8 @@ private suspend fun collectAllData(
             pacer.await()
             val result = app.client.fetchSchedule(sem)
             if (result.courses.isNotEmpty()) {
-                app.cache.save(sem, result)
+                val wd = liveWeekDates?.takeIf { it.matches(sem) } ?: fallbackWeekDates(sem)
+                app.cache.save(sem, result, wd)
                 courses += result.courses.size
                 saved = true
             } else {

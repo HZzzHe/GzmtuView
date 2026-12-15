@@ -28,12 +28,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.net.ReleaseInfo
+import com.gzmtuview.data.net.ReleaseSource
 import com.gzmtuview.data.net.UpdateService
 import com.gzmtuview.ui.LocalPageHost
 import com.gzmtuview.ui.PageHost
 import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.glass.LocalAppBackdrop
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import com.kyant.backdrop.Backdrop
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -69,6 +70,14 @@ object UpdateCenter {
     var checking by mutableStateOf(false)
         private set
 
+    /** 最近一次成功获取到的最新 Release（含更新日志）；平板更新页右侧更新日志直接用它展示。 */
+    var latest: ReleaseInfo? by mutableStateOf(null)
+        private set
+
+    /** 更新页静默拉取更新日志是否进行中。 */
+    var latestLoading by mutableStateOf(false)
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var autoChecked = false
     private var downloadJob: Job? = null
@@ -88,40 +97,78 @@ object UpdateCenter {
     fun check(ctx: Context, manual: Boolean) {
         // 下载中不打断当前流程（覆盖状态会让进度条凭空消失）
         if (downloadJob?.isActive == true) return
+        // 手动检查进行中忽略重复点按（按钮此时本就是禁用态）
+        if (manual && checking) return
         runCheck(ctx, manual)
     }
 
-    private fun runCheck(ctx: Context, manual: Boolean) {
-        checking = true
+    /**
+     * 更新页进入时静默拉取最新 Release 的更新日志（平板右栏展示用）：
+     * 已有结果、正在请求或正在手动检查时不重复发起。
+     */
+    fun loadLatest(ctx: Context) {
+        if (latest != null || latestLoading || checking) return
+        latestLoading = true
         scope.launch {
-            val info = UpdateService.fetchLatest()
-            checking = false
-            val current = installedVersion(ctx)
-            if (info == null || info.tagName.isEmpty()) {
-                if (manual) {
-                    state = UpdateUiState(
-                        visible = true,
-                        phase = UpdatePhase.MESSAGE,
-                        message = "暂无法获取更新信息（网络不可用或尚未发布 Release）。",
-                    )
+            try {
+                val primary = withContext(Dispatchers.IO) {
+                    runCatching { GmuApplication.deps(ctx).store.loadUpdateSource() }
+                        .getOrDefault("gitee")
                 }
-                return@launch
+                val info = UpdateService.fetchLatest(
+                    if (primary == "github") ReleaseSource.GITHUB else ReleaseSource.GITEE,
+                )
+                if (info != null && info.tagName.isNotEmpty()) latest = info
+            } finally {
+                latestLoading = false
             }
-            if (!UpdateService.isNewer(info.tagName, current)) {
-                if (manual) {
-                    state = UpdateUiState(
-                        visible = true,
-                        phase = UpdatePhase.MESSAGE,
-                        message = "当前已是最新版本（$current）。",
-                    )
+        }
+    }
+
+    private fun runCheck(ctx: Context, manual: Boolean) {
+        // 只有手动检查才对外置「检查中」：启动静默检查绝不能让入口/按钮
+        // 进入禁用态，否则刚打开页面时的点按会被静默吞掉（2026-12-14 反馈）
+        if (manual) checking = true
+        scope.launch {
+            try {
+                // 更新源偏好在这里读取：设置页切换后下一次检查即生效，无需重启
+                val primary = withContext(Dispatchers.IO) {
+                    runCatching { GmuApplication.deps(ctx).store.loadUpdateSource() }
+                        .getOrDefault("gitee")
                 }
-                return@launch
+                val info = UpdateService.fetchLatest(
+                    if (primary == "github") ReleaseSource.GITHUB else ReleaseSource.GITEE,
+                )
+                if (info != null && info.tagName.isNotEmpty()) latest = info
+                val current = installedVersion(ctx)
+                if (info == null || info.tagName.isEmpty()) {
+                    if (manual) {
+                        state = UpdateUiState(
+                            visible = true,
+                            phase = UpdatePhase.MESSAGE,
+                            message = "暂无法获取更新信息（网络不可用或尚未发布 Release）。",
+                        )
+                    }
+                    return@launch
+                }
+                if (!UpdateService.isNewer(info.tagName, current)) {
+                    if (manual) {
+                        state = UpdateUiState(
+                            visible = true,
+                            phase = UpdatePhase.MESSAGE,
+                            message = "当前已是最新版本（$current）。",
+                        )
+                    }
+                    return@launch
+                }
+                state = UpdateUiState(
+                    visible = true,
+                    phase = UpdatePhase.AVAILABLE,
+                    info = info,
+                )
+            } finally {
+                if (manual) checking = false
             }
-            state = UpdateUiState(
-                visible = true,
-                phase = UpdatePhase.AVAILABLE,
-                info = info,
-            )
         }
     }
 
@@ -209,13 +256,11 @@ object UpdateCenter {
  * 与崩溃对话框一样位于 AppScreen 之外，必须就地提供 PageHost 与背板。
  */
 @Composable
-fun UpdateDialogHost() {
+fun UpdateDialogHost(backdrop: Backdrop) {
     val st = UpdateCenter.state
     if (!st.visible) return
     val ctx = LocalContext.current
     val host = remember { PageHost() }
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val backdrop = rememberCanvasBackdrop { drawRect(surfaceColor) }
     val info = st.info
     val hasApk = !info?.apkApiUrl.isNullOrEmpty() || !info?.apkUrl.isNullOrEmpty()
 
@@ -311,9 +356,10 @@ private fun ReleaseNotes(info: ReleaseInfo?) {
 private fun DownloadProgress(progress: Float, info: ReleaseInfo?) {
     val scheme = MaterialTheme.colorScheme
     val sizeMb = (info?.apkSize ?: 0L) / 1024.0 / 1024.0
+    val sourceName = if (info?.source == ReleaseSource.GITEE) "Gitee" else "GitHub"
     Column {
         Text(
-            "正在从 GitHub 下载安装包…",
+            "正在从 $sourceName 下载安装包…",
             fontSize = 14.sp,
             color = scheme.onSurface.copy(alpha = 0.78f),
         )
@@ -348,9 +394,9 @@ private val markdownLink = Regex("\\[([^]]+)]\\(([^)]+)\\)")
 
 /**
  * GitHub Release 的说明是 Markdown：只做轻量整形（标题去 #、列表换 •、去粗体标记），
- * 不引入 Markdown 渲染库——更新说明以可读文本呈现即可。
+ * 不引入 Markdown 渲染库——更新说明以可读文本呈现即可。检查更新对话框与平板更新页共用。
  */
-private fun formatNotes(raw: String): String {
+internal fun formatNotes(raw: String): String {
     if (raw.isBlank()) return "该版本没有填写更新说明。"
     val text = markdownLink.replace(raw.replace("\r\n", "\n"), "$1")
     val out = StringBuilder()

@@ -60,7 +60,7 @@ data class WeekDates(
  * 这次从手机版时间表页取回的日期，能不能当作 [semester] 的日期用（null 直接不可用）：
  * - 页面标注的学期一致 → 用；
  * - 页面没带学期标识（正则没抓到 xnm/xqm）且 [semester] 就是当前学期 → 按当前学期页接受；
- * - 明确标着别的学期 → 弃用（调用方回退到同学期的上一份缓存）。
+ * - 明确标着别的学期 → 弃用（调用方回退到同学期的上一份缓存或 [fallbackWeekDates]）。
  */
 fun WeekDates?.usableFor(semester: Semester, current: Semester?): WeekDates? = when {
     this == null -> null
@@ -68,6 +68,28 @@ fun WeekDates?.usableFor(semester: Semester, current: Semester?): WeekDates? = w
     xnm.isBlank() && xqm.isBlank() && semester == current -> this
     else -> null
 }
+
+/**
+ * 内置开学日备用源（第 1 周周一）：教务手机版时间表页只给「当前学期」的周次日期。
+ * 第二学期已推送到教务但课表尚为空时，完整收录/切换到的 2026-2027 第 1 学期拿不到匹配的
+ * 页面日期（页面标着第 2 学期），新用户就显示不出第 1 学期的周次日期——这里直接写入已知开学日。
+ * 键 = xnm to xqm（正方编码：3 = 第 1 学期，12 = 第 2 学期）。
+ */
+private val KnownWeek1Mondays: Map<Pair<String, String>, LocalDate> = mapOf(
+    ("2026" to "3") to LocalDate.of(2026, 8, 31),  // 2026-2027 第 1 学期
+    ("2026" to "12") to LocalDate.of(2027, 3, 1),  // 2026-2027 第 2 学期（备用源）
+)
+
+/** 内置开学日备用源：已知学期返回 20 周制 [WeekDates]（归属该学期；其余日期由第 1 周周一顺推），未知返回 null。 */
+fun fallbackWeekDates(semester: Semester): WeekDates? =
+    KnownWeek1Mondays[semester.xnm to semester.xqm]?.let { week1 ->
+        WeekDates(
+            week1Monday = week1,
+            weekCount = 20,
+            xnm = semester.xnm,
+            xqm = semester.xqm,
+        )
+    }
 
 /** 课表查询结果。 */
 data class ScheduleResult(

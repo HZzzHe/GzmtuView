@@ -81,6 +81,7 @@ import com.gzmtuview.data.model.ExamRecord
 import com.gzmtuview.data.model.GradeRecord
 import com.gzmtuview.data.model.GradeStats
 import com.gzmtuview.data.model.Semester
+import com.gzmtuview.data.pref.ExamBadges
 import com.gzmtuview.data.model.computeGradeStats
 import com.gzmtuview.data.model.examCountdownText
 import com.gzmtuview.data.model.parseExamStart
@@ -184,6 +185,8 @@ internal object ExamPageCache {
 fun ExamsScreen(
     onLogout: () -> Unit,
     onNavigate: (Int) -> Unit = {},
+    /** 是否正处于前台（双主 tab 常驻组合，靠外壳传入的激活态判定「真的在看」）。 */
+    active: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val app = GmuApplication.deps(ctx)
@@ -222,6 +225,12 @@ fun ExamsScreen(
     var showFallbackInfo by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { 2 })
+    // 底栏「考试」红点销账：正看着哪个模块就清哪个；看着页面时同步拿到新数据
+    // （badge 变 true）也立即清掉——用户已经看到了
+    LaunchedEffect(active, pagerState.currentPage, ExamBadges.newExams, ExamBadges.newGrades) {
+        if (!active) return@LaunchedEffect
+        if (pagerState.currentPage == 0) ExamBadges.clearExams() else ExamBadges.clearGrades()
+    }
     // 两个 tab 的列表状态：顶栏玻璃带/按钮悬浮态跟随激活页的真实滚动
     val examListState = rememberLazyListState()
     val gradeListState = rememberLazyListState()

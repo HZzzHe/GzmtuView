@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +43,6 @@ import com.gzmtuview.GmuApplication
 import com.gzmtuview.data.pref.SettingsStore
 import com.gzmtuview.data.pref.ThemeMode
 import com.gzmtuview.ui.ScreenScaffold
-import com.gzmtuview.ui.TabletUi
 import com.gzmtuview.ui.glass.GlassDialog
 import com.gzmtuview.ui.glass.Haptics
 import com.gzmtuview.ui.glass.LiquidGlassSwitch
@@ -69,7 +67,7 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 「个性化（Beta）」二级页：自定义壁纸（开关 / 选图 / 压暗强度 / 作用范围 / 移除）。
+ * 「个性化」二级页：自定义壁纸（开关 / 选图 / 压暗强度 / 作用范围 / 移除）。
  * 与设置主页同一 Miuix 设计语言；改动全部经 [Wallpaper] 写穿状态，立即生效不需重启。
  */
 @Composable
@@ -175,7 +173,7 @@ fun PersonalizeScreen(
             }
         },
     ) {
-        SettingsPage(title = "个性化（Beta）", onBack = onBack) {
+        SettingsPage(title = "个性化", onBack = onBack) {
             Spacer(Modifier.height(8.dp))
             SettingsSectionTitle("壁纸")
             SettingsCard {
@@ -292,25 +290,8 @@ fun PersonalizeScreen(
                     onClick = { showThemeMenu = true },
                     role = Role.DropdownList,
                 )
-                // 平板端 UI（Beta）开关：只在宽屏（≥600dp）设备显示；手机端不出现。
-                // 与主题模式同卡直排、不加行分割线（分组卡内统一无分割线）
-                if (LocalConfiguration.current.screenWidthDp >= 600) {
-                    BasicComponent(
-                        title = "启用平板端 UI（Beta）",
-                        summary = if (TabletUi.enabled.value) {
-                            "已启用：侧栏导航、设置分屏与平板切页"
-                        } else {
-                            "关闭时使用手机端界面布局（底栏 + 覆盖式页面）"
-                        },
-                        endActions = {
-                            LiquidGlassSwitch(
-                                checked = TabletUi.enabled.value,
-                                onCheckedChange = { next -> TabletUi.setEnabled(ctx, next) },
-                                backdropColor = cardColor,
-                            )
-                        },
-                    )
-                }
+                // 「启用平板端 UI（Beta）」开关暂时下线（2026-12-15）：不再提供前端入口，
+                // TabletUi 门控代码保留供后续恢复。
             }
 
             Spacer(Modifier.height(16.dp))
@@ -337,7 +318,7 @@ fun PersonalizeScreen(
     }
 }
 
-private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
+internal fun themeModeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.SYSTEM -> "跟随系统"
     ThemeMode.FOLLOW_WALLPAPER -> "跟随壁纸"
     ThemeMode.LIGHT -> "浅色模式"

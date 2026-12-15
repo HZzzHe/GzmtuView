@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.gzmtuview.ui.LocalNavRailTitleAlpha
 import com.gzmtuview.ui.glass.KyantMiuixBackdrop
 import com.gzmtuview.ui.glass.LayeredBackdrop
+import com.gzmtuview.ui.glass.LiquidGlassSwitch
 import com.gzmtuview.ui.glass.PageBackgroundBackdrop
 import com.gzmtuview.ui.wallpaper.Wallpaper
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -85,6 +86,8 @@ internal fun SettingsPage(
     title: String,
     onBack: () -> Unit,
     expandable: Boolean = false,
+    /** false = 内容固定不可滚动（如检查更新页：整页按比例铺满视口）。 */
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val embedded = LocalSettingsEmbedded.current
@@ -142,9 +145,9 @@ internal fun SettingsPage(
                 .fillMaxSize()
                 .layerBackdrop(contentBackdrop)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .verticalScroll(scrollState)
+                .then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
                 .padding(top = headerTopPad)
-                .padding(bottom = 40.dp),
+                .padding(bottom = if (scrollable) 40.dp else 0.dp),
             content = content,
         )
         // 只采样内容、不含顶栏自身；画在顶栏之下、列表之上
@@ -198,6 +201,30 @@ internal fun SettingsPage(
     }
 }
 
+/** 设置族二级页共用开关行：标题 + 说明 + 玻璃开关（折射所在卡片色，避免捕获层自采样）。 */
+@Composable
+internal fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    value: Boolean,
+    loaded: Boolean,
+    onChanged: (Boolean) -> Unit,
+) {
+    BasicComponent(
+        title = title,
+        summary = subtitle,
+        endActions = {
+            if (loaded) {
+                LiquidGlassSwitch(
+                    checked = value,
+                    onCheckedChange = onChanged,
+                    backdropColor = settingsCardBase(),
+                )
+            }
+        },
+    )
+}
+
 /** 设置分组卡：近白（浅色）/ 一档浮起（深色），不走 Miuix surfaceContainer 映射。 */
 @Composable
 internal fun SettingsCard(
@@ -230,6 +257,7 @@ internal object SettingsAccents {
     val Purple = Color(0xFF7767F9)
     val Orange = Color(0xFFFF8A00)
     val Gray = Color(0xFF8E8E8E)
+    val Red = Color(0xFFE5484D)
 }
 
 /** 叠色图标：色块底板 + 白色字形（参考 Nexio 设置页入口图标）。 */

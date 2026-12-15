@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -51,6 +52,16 @@ fun SlideOverShell(content: @Composable () -> Unit) {
             .fillMaxSize()
             .clip(slideOverShape())
             .background(MaterialTheme.colorScheme.surface)
+            // 整屏兜底拦截：Compose 命中测试在页内没有任何 pointerInput 命中的位置
+            // 会穿透到下层父页（不可滚页面尤甚：点更新页空白处会触发背后设置行的点击）。
+            // 页内按钮/列表在上层先行命中，这里只接住没人认领的触摸，不做消费。
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                    }
+                }
+            }
     ) {
         content()
     }

@@ -7,6 +7,7 @@ import com.gzmtuview.data.model.GradeRecord
 import com.gzmtuview.data.model.ScheduleResult
 import com.gzmtuview.data.model.Semester
 import com.gzmtuview.data.model.WeekDates
+import com.gzmtuview.data.pref.ExamBadges
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -190,16 +191,30 @@ class ScheduleCache(private val context: Context) {
     suspend fun loadExams(s: Semester): CachedItems<ExamRecord>? =
         loadList(s, "exams_pc") { ExamRecord.fromJson(it) }
 
-    suspend fun saveExams(s: Semester, items: List<ExamRecord>) = saveList(s, "exams_pc", items) {
-        it.toJson()
+    // 落盘前与上一份缓存比对：出现新科目即给底栏「考试」挂红点。
+    // 首次拉取（无旧缓存）视为基线，不报红；旧的空缓存则算基线为空，任何新增都报红。
+    suspend fun saveExams(s: Semester, items: List<ExamRecord>) {
+        val prev = loadExams(s)
+        saveList(s, "exams_pc", items) { it.toJson() }
+        if (prev != null) {
+            val known = prev.items.mapTo(HashSet()) { it.kcmc.trim() }
+            if (items.any { it.kcmc.trim() !in known }) ExamBadges.markNewExams()
+        }
     }
 
     suspend fun loadGrades(s: Semester): CachedItems<GradeRecord>? =
         loadList(s, "grades") { GradeRecord.fromJson(it) }
 
-    suspend fun saveGrades(s: Semester, items: List<GradeRecord>) = saveList(s, "grades", items) {
-        it.toJson()
+    suspend fun saveGrades(s: Semester, items: List<GradeRecord>) {
+        val prev = loadGrades(s)
+        saveList(s, "grades", items) { it.toJson() }
+        if (prev != null) {
+            val known = prev.items.mapTo(HashSet()) { gradeKey(it) }
+            if (items.any { gradeKey(it) !in known }) ExamBadges.markNewGrades()
+        }
     }
+
+    private fun gradeKey(g: GradeRecord): String = (g.kch.ifBlank { g.kcmc }).trim()
 
     private suspend fun <T> loadList(
         s: Semester,

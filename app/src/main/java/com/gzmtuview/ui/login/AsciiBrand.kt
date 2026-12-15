@@ -7,28 +7,43 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.Typeface
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas as ComposeCanvas
+import androidx.compose.foundation.MarqueeAnimationMode
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gzmtuview.ui.settings.settingsPageBase
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -196,9 +211,9 @@ private fun buildWordMask(word: String, widthPx: Float, typeface: Typeface): Bit
     return bmp
 }
 
-/** 实心长条掩码，VIEW 字样从条上镂空 */
+/** 实心长条掩码；word 非空时从条上镂空该字样（登录态状态条传 null 得纯长条） */
 private fun buildBarMask(
-    word: String,
+    word: String?,
     widthPx: Int,
     heightPx: Int,
     typeface: Typeface,
@@ -209,14 +224,16 @@ private fun buildBarMask(
     val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     canvas.drawColor(android.graphics.Color.WHITE)
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.typeface = typeface
-        textSize = textSizePx
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+    if (!word.isNullOrEmpty()) {
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            textSize = textSizePx
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        val fm = textPaint.fontMetrics
+        val baseline = heightPx / 2f - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(word, textPadPx, baseline, textPaint)
     }
-    val fm = textPaint.fontMetrics
-    val baseline = heightPx / 2f - (fm.ascent + fm.descent) / 2f
-    canvas.drawText(word, textPadPx, baseline, textPaint)
     return bmp
 }
 
@@ -329,26 +346,112 @@ private fun AsciiKnockoutBar(word: String, ink: Color, modifier: Modifier = Modi
     }
 }
 
+/** 无镂空字样的实心长条：登录采集态的状态条底板（拉长后与 GZMTU 同宽） */
+@Composable
+private fun AsciiPlainBar(ink: Color, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val regular = rememberMiSans(400)
+    val cellPx = with(density) { CELL_DP.dp.toPx() }
+    BoxWithConstraints(modifier) {
+        val widthPx = with(density) { maxWidth.toPx() }.toInt()
+        val heightPx = with(density) { maxHeight.toPx() }.toInt()
+        val art = remember(widthPx, heightPx, regular, cellPx) {
+            buildBarMask(null, widthPx, heightPx, regular, 0f, 0f)
+                ?.let { buildArt(it, cellPx, heightPx * 31 + 7, wordMode = false) }
+        }
+        AsciiField(art, ink, underlay = 0.32f, inkAlpha = 0.65f)
+    }
+}
+
 /**
  * 登录页上半部的品牌字标：MiSans 最粗字形打底、ASCII 字符场填充的 GZMTU（与输入框等宽），
  * 下方是 ASCII 拼成的实体长条，VIEW 字样镂空其中；均与账号卡同左缘。
  * 强调色取图标深蓝：浅色模式压深保证小字对比度，深色模式用浅蓝。
+ *
+ * [collecting] 登录采集态：VIEW 镂空条淡出，无字长条从半宽拉伸到与 GZMTU 同宽，
+ * 条内改用学号与 LOADING 两段文字交替闪烁。
  */
 @Composable
-internal fun BrandLockup(modifier: Modifier = Modifier) {
+internal fun BrandLockup(
+    modifier: Modifier = Modifier,
+    collecting: Boolean = false,
+    account: String = "",
+) {
     val accent = if (isSystemInDarkTheme()) Color(0xFF9FD2F0) else Color(0xFF1F5680)
+    val statusInk = settingsPageBase()
     BoxWithConstraints(modifier) {
         val containerWidth = maxWidth
+        val stretch by animateFloatAsState(
+            targetValue = if (collecting) 1f else 0f,
+            animationSpec = tween(420, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+            label = "barStretch",
+        )
         Column {
             AsciiWordmark("GZMTU", Modifier.width(containerWidth * ART_WIDTH_FRACTION))
             Spacer(Modifier.height(14.dp))
-            AsciiKnockoutBar(
-                word = "VIEW",
-                ink = accent,
-                modifier = Modifier
-                    .width(containerWidth * BAR_WIDTH_FRACTION)
+            Box(
+                Modifier
+                    .width(containerWidth * ART_WIDTH_FRACTION)
                     .height(BAR_HEIGHT),
-            )
+            ) {
+                // 原 VIEW 镂空条：拉长时淡出
+                AsciiKnockoutBar(
+                    word = "VIEW",
+                    ink = accent,
+                    modifier = Modifier
+                        .width(containerWidth * ART_WIDTH_FRACTION * BAR_WIDTH_FRACTION)
+                        .height(BAR_HEIGHT)
+                        .graphicsLayer { alpha = 1f - stretch },
+                )
+                if (stretch > 0f) {
+                    AsciiPlainBar(
+                        ink = accent,
+                        modifier = Modifier
+                            .width(containerWidth * ART_WIDTH_FRACTION)
+                            .height(BAR_HEIGHT)
+                            .graphicsLayer {
+                                scaleX = BAR_WIDTH_FRACTION + (1f - BAR_WIDTH_FRACTION) * stretch
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                alpha = stretch
+                            },
+                    )
+                }
+                if (collecting) {
+                    // 地铁 LED 走字屏：学号 + 采集提示从条内匀速滚过，首尾留白循环
+                    val marquee = buildString {
+                        if (account.isNotEmpty()) {
+                            append(account)
+                            append("　")
+                        }
+                        append("正在获取课表，首次可能需检测可用学期，请耐心等待")
+                    }
+                    Box(
+                        Modifier
+                            .width(containerWidth * ART_WIDTH_FRACTION)
+                            .height(BAR_HEIGHT)
+                            .graphicsLayer { alpha = stretch },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            marquee,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.W500,
+                            letterSpacing = 1.sp,
+                            color = statusInk,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    animationMode = MarqueeAnimationMode.Immediately,
+                                    repeatDelayMillis = 0,
+                                    spacing = MarqueeSpacing(96.dp),
+                                    velocity = 46.dp,
+                                ),
+                        )
+                    }
+                }
+            }
         }
     }
 }
