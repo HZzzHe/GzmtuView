@@ -69,8 +69,8 @@ import com.gzmtuview.data.color.courseColorsForIndex
 import com.gzmtuview.data.color.kCoursePalette
 import com.gzmtuview.data.model.Course
 import com.gzmtuview.data.model.ExamRecord
+import com.gzmtuview.data.cache.weekDatesFallback
 import com.gzmtuview.data.model.GradeRecord
-import com.gzmtuview.data.model.fallbackWeekDates
 import com.gzmtuview.ui.exams.ExamPageCache
 import com.gzmtuview.data.model.Semester
 import com.gzmtuview.ui.LocalPageHost
@@ -953,7 +953,7 @@ private suspend fun collectAllData(
             pacer.await()
             val result = app.client.fetchSchedule(sem)
             if (result.courses.isNotEmpty()) {
-                val wd = liveWeekDates?.takeIf { it.matches(sem) } ?: fallbackWeekDates(sem)
+                val wd = liveWeekDates?.takeIf { it.matches(sem) } ?: weekDatesFallback(app.store, sem)
                 app.cache.save(sem, result, wd)
                 courses += result.courses.size
                 saved = true

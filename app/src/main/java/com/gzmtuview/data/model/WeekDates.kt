@@ -94,6 +94,5 @@ fun fallbackWeekDates(semester: Semester): WeekDates? =
 /** 课表查询结果。 */
 data class ScheduleResult(
     val courses: List<Course>,
-    val studentName: String,
     val semesterLabel: String,
 )

@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gzmtuview.data.model.Semester
+import com.gzmtuview.data.model.SemesterTerm
 import com.gzmtuview.data.net.CredentialStore
 import com.gzmtuview.data.net.Credentials
 import com.gzmtuview.data.net.SemesterCache
@@ -22,12 +23,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import java.time.LocalDate
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
+/** 校历起止缓存有效期（天）：过期后每日同步会重拉，重拉失败时旧值仍可兜底。 */
+private const val SEMESTER_TERM_TTL_DAYS = 30L
+
 /** 需「立即生效」的显示开关集合；默认值与 [SettingsStore] 各 readBool 默认一致。 */
 data class DisplayPrefs(
-    val showStudentName: Boolean = false,
     val showTeacherName: Boolean = true,
     val showGridLines: Boolean = false,
     val showExamCountdown: Boolean = true,
@@ -44,9 +48,9 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
         // v2：0.1.4 在 PC 探测失败时把「规则候选」当有效学期写进缓存，首位是尚未开课的
         // 第二学期，升级后会连续 3 天被这份脏列表挡住。换键让它一次性失效、重新探测。
         val validSemesters = stringPreferencesKey("valid_semesters_v2")
+        val semesterTerms = stringPreferencesKey("semester_terms")
         val baseUrl = stringPreferencesKey("zf_base_url")
         val courseColorMap = stringPreferencesKey("course_color_map")
-        val showStudentName = booleanPreferencesKey("show_student_name")
         val showGridLines = booleanPreferencesKey("show_grid_lines")
         val showTeacherName = booleanPreferencesKey("show_teacher_name")
         val showExamCountdown = booleanPreferencesKey("show_exam_countdown")
@@ -185,6 +189,39 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
         runBlocking { update { it[K.validSemesters] = json.toString() } }
     }
 
+    // ---- 校历学期起止缓存（按 xnm_xqm 存，30 天 TTL；过期后联网重拉，旧值可兜底） ----
+
+    suspend fun loadSemesterTerm(sem: Semester, allowStale: Boolean = false): SemesterTerm? {
+        val raw = readString(K.semesterTerms) ?: return null
+        return try {
+            val o = JSONObject(raw).optJSONObject("${sem.xnm}_${sem.xqm}") ?: return null
+            if (!allowStale) {
+                if (!o.has("t")) return null
+                val age = LocalDate.now().toEpochDay() - o.optLong("t")
+                if (age > SEMESTER_TERM_TTL_DAYS) return null
+            }
+            SemesterTerm(LocalDate.parse(o.getString("s")), LocalDate.parse(o.getString("e")))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun saveSemesterTerm(sem: Semester, term: SemesterTerm) {
+        val root = try {
+            readString(K.semesterTerms)?.let { JSONObject(it) } ?: JSONObject()
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        root.put(
+            "${sem.xnm}_${sem.xqm}",
+            JSONObject()
+                .put("s", term.start.toString())
+                .put("e", term.end.toString())
+                .put("t", LocalDate.now().toEpochDay()),
+        )
+        runBlocking { update { it[K.semesterTerms] = root.toString() } }
+    }
+
     // ---- 每日合并同步的「今天这一趟已跑完」标记 ----
 
     /**
@@ -303,10 +340,7 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
     private fun themeModeOf(raw: String?): ThemeMode =
         ThemeMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: ThemeMode.SYSTEM
 
-    // ---- 显示偏好（辅助线/学生姓名默认关，其余默认开） ----
-
-    fun loadShowStudentName(): Boolean = readBool(K.showStudentName, false)
-    fun saveShowStudentName(value: Boolean) = writeBool(K.showStudentName, value)
+    // ---- 显示偏好（辅助线默认关，其余默认开） ----
 
     fun loadShowTeacherName(): Boolean = readBool(K.showTeacherName, true)
     fun saveShowTeacherName(value: Boolean) = writeBool(K.showTeacherName, value)
@@ -320,7 +354,6 @@ class SettingsStore(private val context: Context) : CredentialStore, SemesterCac
     /** 显示开关的响应式订阅：DataStore 变更即发射新值，页面无需重启即可跟随。 */
     fun displayPrefsFlow(): Flow<DisplayPrefs> = context.settingsDataStore.data.map { p ->
         DisplayPrefs(
-            showStudentName = p[K.showStudentName] ?: false,
             showTeacherName = p[K.showTeacherName] ?: true,
             showGridLines = p[K.showGridLines] ?: false,
             showExamCountdown = p[K.showExamCountdown] ?: true,

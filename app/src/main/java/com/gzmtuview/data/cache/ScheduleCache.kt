@@ -81,7 +81,6 @@ class ScheduleCache(private val context: Context) {
                 weekDates = WeekDates.fromJson(json.optJSONObject("weekDates")),
                 result = ScheduleResult(
                     courses = courses,
-                    studentName = json.optString("studentName", ""),
                     semesterLabel = json.optString("semesterLabel", ""),
                 ),
             )
@@ -100,7 +99,6 @@ class ScheduleCache(private val context: Context) {
             val file = File(dir(), fileName(semester))
             val json = JSONObject().apply {
                 put("fetchedAt", LocalDate.now().toString())
-                put("studentName", result.studentName)
                 put("semesterLabel", result.semesterLabel)
                 put("courses", JSONArray().apply {
                     for (c in result.courses) put(c.toJson())

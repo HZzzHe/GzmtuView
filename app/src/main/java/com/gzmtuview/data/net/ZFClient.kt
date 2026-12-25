@@ -5,6 +5,7 @@ import com.gzmtuview.data.model.ExamRecord
 import com.gzmtuview.data.model.GradeRecord
 import com.gzmtuview.data.model.ScheduleResult
 import com.gzmtuview.data.model.Semester
+import com.gzmtuview.data.model.SemesterTerm
 import com.gzmtuview.data.model.WeekDates
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -111,6 +112,21 @@ class ZFClient(
                 .find(html)?.groupValues?.get(1) ?: ""
 
             return WeekDates(week1Monday, expectedWeeks, xnm, xqm)
+        }
+
+        /** 从手机端校历查询页解析学期起止（隐藏字段 ksrq/jsrq，闭区间）。 */
+        fun parseTermFromHtml(html: String): SemesterTerm? {
+            fun hiddenDate(id: String): LocalDate? {
+                val tag = Regex("""<input\b[^>]*\bid="$id"[^>]*>""", RegexOption.IGNORE_CASE)
+                    .find(html)?.value ?: return null
+                val v = Regex("""\bvalue="([^"]*)"""", RegexOption.IGNORE_CASE)
+                    .find(tag)?.groupValues?.get(1) ?: return null
+                return runCatching { LocalDate.parse(v) }.getOrNull()
+            }
+            val start = hiddenDate("ksrq") ?: return null
+            val end = hiddenDate("jsrq") ?: return null
+            if (end.isBefore(start)) return null
+            return SemesterTerm(start, end)
         }
     }
 
@@ -533,6 +549,28 @@ class ZFClient(
         }
     }
 
+    /**
+     * 查询指定学期起止（手机端独有的校历查询页，xnm/xqm 参数可查任意学期）。
+     * 解析失败返回 null（调用方回退周次缓存/内置备用源）。
+     */
+    suspend fun fetchSemesterTerm(semester: Semester): SemesterTerm? = autoRelogin {
+        try {
+            val html = request(
+                "$PATH_PREFIX/pkgl/xlglMobile_cxXlIndexForxs.html",
+                query = mapOf("xnm" to semester.xnm, "xqm" to semester.xqm),
+                shortTimeout = true,
+            )
+            if (html.contains("login_slogin")) {
+                throw ZFException("登录已过期，请重新登录", sessionExpired = true)
+            }
+            parseTermFromHtml(html)
+        } catch (e: ZFException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** 查询指定学期的考试安排（PC 端「考试信息查询」，学生本人数据）。 */
     suspend fun fetchExams(semester: Semester): List<ExamRecord> = autoRelogin {
         // 手机版 ksmdglMobile 模块已被教务下线（入口页与列表接口都返回「系统运行异常」），
@@ -614,10 +652,9 @@ class ZFClient(
             }
         }
         val xsxx = json.optJSONObject("xsxx")
-        val studentName = xsxx?.optString("XM", "") ?: ""
         val semesterLabel = xsxx?.optString("XQMMC", "")?.takeIf { it.isNotEmpty() } ?: semester.label
 
-        return ScheduleResult(courses = courses, studentName = studentName, semesterLabel = semesterLabel)
+        return ScheduleResult(courses = courses, semesterLabel = semesterLabel)
     }
 
     /**
@@ -656,9 +693,8 @@ class ZFClient(
             }
         }
         val courses = merged.values.map { Course.fromJson(it) }
-        val studentName = xsxx?.optString("XM", "") ?: ""
         val semesterLabel = xsxx?.optString("XQMMC", "")?.takeIf { it.isNotEmpty() } ?: semester.label
-        return ScheduleResult(courses = courses, studentName = studentName, semesterLabel = semesterLabel)
+        return ScheduleResult(courses = courses, semesterLabel = semesterLabel)
     }
 
     /** 手机版周次表：返回最大周次（1-based）。 */

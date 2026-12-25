@@ -10,8 +10,10 @@ import com.gzmtuview.data.color.ensureCourseColorIndex
 import com.gzmtuview.data.model.Course
 import com.gzmtuview.data.model.Semester
 import com.gzmtuview.data.model.WeekDates
+import com.gzmtuview.data.cache.ensureSemesterTerms
+import com.gzmtuview.data.cache.resolveActiveSemester
+import com.gzmtuview.data.cache.weekDatesFallback
 import com.gzmtuview.data.model.computeGradeStats
-import com.gzmtuview.data.model.fallbackWeekDates
 import com.gzmtuview.data.model.usableFor
 import com.gzmtuview.data.net.ZFException
 import com.gzmtuview.data.net.isNetworkError
@@ -81,9 +83,11 @@ object DailySync {
             val today = LocalDate.now()
             // 只看有数据的学期：升级残留的空学期缓存不能当「今天已同步」的门控，
             // 否则 0.1.4 留下的空 2026_12 会让真正的当前学期永远不走同步
-            val cachedFirst = app.cache.loadCachedSemestersWithData()
+            val cachedList = app.cache.loadCachedSemestersWithData()
                 .ifEmpty { app.cache.loadCachedSemesters() }
-                .firstOrNull()
+            // 默认学期 = 今天仍在学期区间内的「实际上课学期」；判不出再取有数据的最新学期
+            val cachedFirst = resolveActiveSemester(app.store, app.cache, cachedList)
+                ?: cachedList.firstOrNull()
             val cached = cachedFirst?.let { app.cache.load(it) }
             val newestFresh = cached?.fetchedAt == today
             // DataStore 读失败只当"没跑过"处理；setup 阶段抛异常会直接冲掉整个协程
@@ -157,7 +161,9 @@ object DailySync {
             }
             sems = app.client.sortSemesters((sems + onDisk).distinct())
         }
-        val sem = sems.first()
+        // 校历起止：只补最近两个学期的缺失项（失败静默），再按日期判定「当前实际上课学期」
+        ensureSemesterTerms(app.store, app.client, sems)
+        val sem = resolveActiveSemester(app.store, app.cache, sems, today) ?: sems.first()
         SchedulePageCache.semestersState.value = sems
         ExamPageCache.semestersState.value = sems
         // 备用通道只拿得到当前学期：提醒用户可以完整收录补齐历史学期
@@ -225,14 +231,13 @@ object DailySync {
         // 一次请求失败不能把已确认的日期抹掉（小部件靠它算「今天第几周」）。
         // 目标学期就是网络返回的当前学期，所以页面没带学期标识时按当前学期页接受；
         // 两者都没有（新学期的课表尚为空、页面只带新学期日期）时回落内置开学日备用源。
-        val matchWd = rawWd.usableFor(sem, sem) ?: cached?.weekDates ?: fallbackWeekDates(sem)
+        val matchWd = rawWd.usableFor(sem, sem) ?: cached?.weekDates ?: weekDatesFallback(app.store, sem)
         app.cache.save(sem, schedule, matchWd)
         if (cached != null && coursesChanged(cached.result.courses, schedule.courses)) changes.add("课表")
         // 用户手动切到了别的学期：同步结果只喂小部件，别把他正在看的那页顶掉
         val showing = SchedulePageCache.selectedState.value
         if (showing == null || showing == sem) {
             SchedulePageCache.coursesState.value = schedule.courses
-            SchedulePageCache.studentNameState.value = schedule.studentName
             SchedulePageCache.weekDatesState.value = matchWd
             SchedulePageCache.courseColorIndexState.value =
                 ensureCourseColorIndex(app.store, schedule.courses)
@@ -313,7 +318,7 @@ object DailySync {
     ): CachedSchedule {
         if (cached.weekDates != null) return cached
         val wd = runCatching { app.client.fetchWeekDates() }.getOrNull()
-            ?.usableFor(sem, sem) ?: fallbackWeekDates(sem) ?: return cached
+            ?.usableFor(sem, sem) ?: weekDatesFallback(app.store, sem) ?: return cached
         app.cache.save(sem, cached.result, wd)
         val selected = SchedulePageCache.selectedState.value
         if (selected == null || selected == sem) {

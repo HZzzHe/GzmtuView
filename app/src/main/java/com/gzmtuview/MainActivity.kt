@@ -1,6 +1,7 @@
 package com.gzmtuview
 
 import com.gzmtuview.data.color.ensureCourseColorIndex
+import com.gzmtuview.data.cache.resolveActiveSemester
 import com.gzmtuview.ui.schedule.SchedulePageCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,17 +22,16 @@ class MainActivity : ComponentActivity() {
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
                 val app = GmuApplication.deps(this@MainActivity)
-                // 默认学期取「磁盘上确实有课」的最新学期：升级残留的空学期缓存
-                // （如 2026_12.json 零课程）不能顶到首位，否则每次启动都停在没课的第二学期
+                // 默认学期取「今天仍在学期区间内」的那一个（期末手机端已切下一学期时，
+                // 仍停在上课中的旧学期）；判不出（寒暑假空档）再退回有数据的最新学期。
                 val sems = app.cache.loadCachedSemestersWithData()
                     .ifEmpty { app.cache.loadCachedSemesters() }
                 if (sems.isNotEmpty()) {
-                    val first = sems.first()
+                    val first = resolveActiveSemester(app.store, app.cache, sems) ?: sems.first()
                     SchedulePageCache.semestersState.value = sems
                     SchedulePageCache.selectedState.value = first
                     app.cache.load(first)?.let { c ->
                         SchedulePageCache.coursesState.value = c.result.courses
-                        SchedulePageCache.studentNameState.value = c.result.studentName
                         SchedulePageCache.weekDatesState.value = c.weekDates
                         // 颜色映射必须一起预热：只搬课表不搬映射，首屏会先用课名哈希兜底色，
                         // 等每日同步写回映射色时整页「换色」

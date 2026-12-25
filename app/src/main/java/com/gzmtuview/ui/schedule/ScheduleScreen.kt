@@ -74,8 +74,9 @@ import com.gzmtuview.widget.WidgetPusher
 import com.gzmtuview.data.model.Course
 import com.gzmtuview.data.model.HolidayAdjustCalendar
 import com.gzmtuview.data.model.Semester
+import com.gzmtuview.data.cache.resolveActiveSemester
+import com.gzmtuview.data.cache.weekDatesFallback
 import com.gzmtuview.data.model.WeekDates
-import com.gzmtuview.data.model.fallbackWeekDates
 import com.gzmtuview.data.model.usableFor
 import com.gzmtuview.data.net.ZFException
 import com.gzmtuview.ui.LocalHostSuppressed
@@ -110,7 +111,6 @@ internal object SchedulePageCache {
     val semestersState = mutableStateOf<List<Semester>>(emptyList())
     val selectedState = mutableStateOf<Semester?>(null)
     val coursesState = mutableStateOf<List<Course>>(emptyList())
-    val studentNameState = mutableStateOf("")
     val weekDatesState = mutableStateOf<WeekDates?>(null)
     val courseColorIndexState = mutableStateOf<Map<String, Int>?>(null)
     val loadedState = mutableStateOf(false)
@@ -141,7 +141,6 @@ internal object SchedulePageCache {
         semestersState.value = emptyList()
         selectedState.value = null
         coursesState.value = emptyList()
-        studentNameState.value = ""
         weekDatesState.value = null
         courseColorIndexState.value = null
         errorState.value = null
@@ -171,18 +170,15 @@ fun ScheduleScreen(
     var semesters by SchedulePageCache.semestersState
     var selected by SchedulePageCache.selectedState
     var courses by SchedulePageCache.coursesState
-    var studentName by SchedulePageCache.studentNameState
     var loading by SchedulePageCache.loadingState
     var error by SchedulePageCache.errorState
     var weekDates by SchedulePageCache.weekDatesState
     var courseColorIndex by SchedulePageCache.courseColorIndexState
     // 显示开关走 DataStore Flow 订阅：设置页切换后立即生效，无需重启
-    var showStudentName by remember { mutableStateOf(false) }
     var showTeacherName by remember { mutableStateOf(true) }
     var showGridLines by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         app.store.displayPrefsFlow().collect { p ->
-            showStudentName = p.showStudentName
             showTeacherName = p.showTeacherName
             showGridLines = p.showGridLines
         }
@@ -315,10 +311,9 @@ fun ScheduleScreen(
         // 缓存也没有时回落内置开学日备用源（如 2026-2027 第 1 学期）
         val matchWd = wd.usableFor(sem, SchedulePageCache.semestersState.value.firstOrNull())
             ?: prevWd
-            ?: fallbackWeekDates(sem)
+            ?: weekDatesFallback(app.store, sem)
         app.cache.save(sem, result, matchWd)
         courses = result.courses
-        studentName = result.studentName
         weekDates = matchWd
         loading = false
         error = null
@@ -331,9 +326,8 @@ fun ScheduleScreen(
         val cached = app.cache.load(sem)
         if (!forceRefresh && cached != null && cached.fetchedAt == LocalDate.now()) {
             // 缓存里没有周次日期（如完整收录只写了课表）时回落内置开学日备用源
-            val wd = cached.weekDates ?: fallbackWeekDates(sem)
+            val wd = cached.weekDates ?: weekDatesFallback(app.store, sem)
             courses = cached.result.courses
-            studentName = cached.result.studentName
             weekDates = wd
             loading = false
             error = null
@@ -343,9 +337,8 @@ fun ScheduleScreen(
         }
         if (!forceRefresh && cached != null) {
             // 跨天旧缓存：先展示，后台更新
-            val wd = cached.weekDates ?: fallbackWeekDates(sem)
+            val wd = cached.weekDates ?: weekDatesFallback(app.store, sem)
             courses = cached.result.courses
-            studentName = cached.result.studentName
             weekDates = wd
             loading = false
             error = null
@@ -377,12 +370,12 @@ fun ScheduleScreen(
             .ifEmpty { app.cache.loadCachedSemesters() }
         if (sems.isEmpty()) return false
         semesters = sems
-        val sem = selected ?: sems.first().also { selected = it }
+        val sem = selected
+            ?: (resolveActiveSemester(app.store, app.cache, sems) ?: sems.first()).also { selected = it }
         val cached = app.cache.load(sem) ?: return false
         // 缓存里没有周次日期（如完整收录只写了课表）时回落内置开学日备用源
-        val wd = cached.weekDates ?: fallbackWeekDates(sem)
+        val wd = cached.weekDates ?: weekDatesFallback(app.store, sem)
         courses = cached.result.courses
-        studentName = cached.result.studentName
         weekDates = wd
         ensureColorIndex(cached.result.courses)
         pushWidget(cached.result.courses, wd)
@@ -628,12 +621,7 @@ fun ScheduleScreen(
                                 .padding(vertical = 4.dp, horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val sub = buildString {
-                                if (showStudentName && studentName.isNotEmpty()) {
-                                    append(studentName); append(" · ")
-                                }
-                                append(if (currentPage == 0) "全部课程" else "第 $currentPage 周")
-                            }
+                            val sub = if (currentPage == 0) "全部课程" else "第 $currentPage 周"
                             val subInk = Wallpaper.adaptiveInk(
                                 MaterialTheme.colorScheme.onSurfaceVariant,
                                 variant = true,

@@ -35,7 +35,6 @@ fun TimetableSettingsScreen(
     val ctx = LocalContext.current
     var loaded by remember { mutableStateOf(false) }
     var showGridLines by remember { mutableStateOf(false) }
-    var showStudentName by remember { mutableStateOf(false) }
     var showTeacherName by remember { mutableStateOf(true) }
     var showExamCountdown by remember { mutableStateOf(true) }
     var holidayAdjust by remember { mutableStateOf(false) }
@@ -44,7 +43,6 @@ fun TimetableSettingsScreen(
 
     LaunchedEffect(Unit) {
         showGridLines = app.store.loadShowGridLines()
-        showStudentName = app.store.loadShowStudentName()
         showTeacherName = app.store.loadShowTeacherName()
         showExamCountdown = app.store.loadShowExamCountdown()
         holidayAdjust = app.store.loadHolidayAdjust()
@@ -86,16 +84,6 @@ fun TimetableSettingsScreen(
                     onChanged = {
                         showGridLines = it
                         app.store.saveShowGridLines(it)
-                    },
-                )
-                SettingsToggleRow(
-                    title = "课表显示学生姓名",
-                    subtitle = "关闭后课表页仅显示周次，不显示姓名",
-                    value = showStudentName,
-                    loaded = loaded,
-                    onChanged = {
-                        showStudentName = it
-                        app.store.saveShowStudentName(it)
                     },
                 )
                 SettingsToggleRow(

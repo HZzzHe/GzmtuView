@@ -75,6 +75,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gzmtuview.GmuApplication
+import com.gzmtuview.data.cache.resolveActiveSemester
 import com.gzmtuview.data.color.courseColorsForIndex
 import com.gzmtuview.data.color.kCoursePalette
 import com.gzmtuview.data.model.ExamRecord
@@ -360,7 +361,7 @@ fun ExamsScreen(
         }
         if (sems.isEmpty()) return
         semesters = sems
-        if (picked == null) picked = sems.first()
+        if (picked == null) picked = resolveActiveSemester(app.store, app.cache, sems) ?: sems.first()
         val initial = picked ?: return
         val start = sems.indexOf(initial).let { if (it < 0) 0 else it }
         val today = LocalDate.now()
@@ -462,7 +463,7 @@ fun ExamsScreen(
         }
         semesters = sems
         // 每日同步可能已写入数据但还没设 picked；选中项必须补齐，否则刷新/切学期没有基准
-        if (picked == null) picked = sems.first()
+        if (picked == null) picked = resolveActiveSemester(app.store, app.cache, sems) ?: sems.first()
         // 每日同步刚把当前学期的考试+成绩送进页面缓存：直接采用，别再落盘重读闪一帧 loading
         if (ExamPageCache.loaded && ExamPageCache.gradeSettled) {
             examLoading = false

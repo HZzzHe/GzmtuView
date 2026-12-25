@@ -1,5 +1,7 @@
 package com.gzmtuview.data.model
 
+import java.time.LocalDate
+
 /** 学年学期（对应正方课表接口的 xnm / xqm 参数）。 */
 data class Semester(val xnm: String, val xqm: String) {
 
@@ -36,3 +38,7 @@ data class Semester(val xnm: String, val xqm: String) {
         val XQM_NAMES = mapOf("3" to "第1学期", "12" to "第2学期", "16" to "第3学期")
     }
 }
+
+/** 学期起止日期（手机端校历查询页的 ksrq / jsrq，闭区间）。 */
+data class SemesterTerm(val start: LocalDate, val end: LocalDate)
+
